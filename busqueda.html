@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="es" data-pagina="busqueda">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Búsqueda | Mercado Estudiantil</title>
+  <link rel="stylesheet" href="index.css">
+  <link rel="stylesheet" href="busqueda.css">
+  <script src="app.js"></script>
+</head>
+<body>
+  <header class="barra-nav">
+    <a class="marca" href="index.html">
+      <span class="marca-icono" aria-hidden="true">M</span>
+      <span>Mercado <strong>Estudiantil</strong></span>
+    </a>
+
+    <nav class="nav-enlaces" aria-label="Navegación principal">
+      <a class="nav-enlace" href="index.html">Inicio</a>
+      <a class="nav-enlace" href="registroProducto.html">Publicar producto</a>
+      <span class="nav-usuario" id="nav-usuario"></span>
+      <button class="boton boton-fantasma boton-pequeno" type="button" id="boton-salir">Cerrar sesión</button>
+    </nav>
+  </header>
+
+  <main class="pagina-busqueda">
+    <section class="cabecera-busqueda">
+      <div>
+        <h1 id="titulo-resultados">Resultados de búsqueda</h1>
+        <p>Encuentra el producto que necesitas.</p>
+      </div>
+
+      <form class="buscador buscador-compacto" id="form-busqueda" role="search">
+        <input type="search" id="campo-busqueda" placeholder="Busca un producto..." aria-label="Buscar productos" required>
+        <button class="boton boton-primario" type="submit">Buscar</button>
+      </form>
+    </section>
+
+    <div class="contenedor-busqueda">
+      <aside class="filtros" aria-label="Filtros de búsqueda">
+        <div class="filtros-cabecera">
+          <h2>Filtros</h2>
+          <button class="boton-limpiar" type="button" id="boton-limpiar">Limpiar</button>
+        </div>
+
+        <div class="campo">
+          <label for="filtro-categoria">Categoría</label>
+          <select id="filtro-categoria"></select>
+        </div>
+
+        <div class="campo">
+          <label for="filtro-precio">Precio</label>
+          <select id="filtro-precio">
+            <option value="">Cualquier precio</option>
+            <option value="0-25">Menos de $25</option>
+            <option value="25-50">$25 a $49,99</option>
+            <option value="50-100">$50 a $99,99</option>
+            <option value="100-">Desde $100</option>
+          </select>
+        </div>
+      </aside>
+
+      <section aria-live="polite">
+        <div class="resultado-info">
+          <p id="resumen-resultados"></p>
+        </div>
+
+        <div class="rejilla-productos" id="lista-productos"></div>
+
+        <div class="estado-vacio" id="estado-vacio" hidden>
+          <h3>No encontramos productos</h3>
+          <p>Prueba con otro término de búsqueda o cambia los filtros.</p>
+          <a class="boton boton-primario" href="busqueda.html">Ver todos los productos</a>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="pie">
+    <p>Mercado Estudiantil · Hecho para estudiantes</p>
+  </footer>
+
+  <script src="busqueda.js"></script>
+</body>
+</html>

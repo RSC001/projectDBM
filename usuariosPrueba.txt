@@ -1,0 +1,23 @@
+USUARIOS DE PRUEBA - MERCADO ESTUDIANTIL
+Generado: 2026-11-03T09:08:39Z
+Contenido: 10 usuarios y 15 productos de prueba
+
+1. Abre sembrarDatos.html en el navegador donde harás las pruebas.
+2. Pulsa el botón "Cargar datos de prueba".
+3. Inicia sesión con cualquiera de estas cuentas:
+
+CORREO | NOMBRE | CONTRASEÑA
+------------------------------------------------------------------------
+maria.mendoza@universidad.edu | María Mendoza | Prueba3671G
+alvaro.navarro@universidad.edu | Álvaro Navarro | Prueba1895S
+camila.campos@uni.edu | Camila Campos | Prueba9328D
+diego.rios@universidad.edu | Diego Ríos | Prueba6324W
+elena.castillo@estudiantes.edu | Elena Castillo | Prueba6257Q
+paula.rios@universidad.edu | Paula Ríos | Prueba4976S
+jose.torres@universidad.edu | José Torres | Prueba6103G
+elena.vega@universidad.edu | Elena Vega | Prueba2856N
+jorge.ramirez@universidad.edu | Jorge Ramírez | Prueba8945E
+valeria.cruz@estudiantes.edu | Valeria Cruz | Prueba5298B
+
+Nota: los datos se guardan en el localStorage del navegador.
+Si usas otro navegador, vuelve a cargar sembrarDatos.html.

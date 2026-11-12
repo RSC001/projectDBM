@@ -1,0 +1,68 @@
+.pagina-registro {
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
+  padding: 36px 20px 10px;
+}
+
+.cabecera-registro {
+  margin-bottom: 22px;
+}
+
+.cabecera-registro h1 {
+  margin: 0 0 6px;
+  font-size: clamp(1.6rem, 3vw, 2rem);
+  letter-spacing: -0.03em;
+}
+
+.cabecera-registro p {
+  margin: 0;
+  color: var(--texto-suave);
+  font-size: 0.95rem;
+}
+
+.tarjeta-formulario {
+  padding: clamp(22px, 4vw, 34px);
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-grande);
+  box-shadow: var(--sombra-suave);
+}
+
+.fila-campos {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.campo-imagen {
+  padding: 14px;
+  background: #fafbff;
+  border: 2px dashed #d8dce6;
+  border-radius: 14px;
+}
+
+.campo-imagen .campo-ayuda {
+  margin-top: 8px;
+}
+
+.vista-previa {
+  width: 100%;
+  max-width: 240px;
+  max-height: 170px;
+  margin: 12px auto 0;
+  object-fit: cover;
+  border: 1px solid var(--borde);
+  border-radius: 12px;
+}
+
+@media (max-width: 620px) {
+  .pagina-registro {
+    padding: 26px 16px 10px;
+  }
+
+  .fila-campos {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}

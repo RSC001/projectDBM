@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="es" data-pagina="registroProducto">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Publicar producto | Mercado Estudiantil</title>
+  <link rel="stylesheet" href="index.css">
+  <link rel="stylesheet" href="registroProducto.css">
+  <script src="app.js"></script>
+</head>
+<body>
+  <header class="barra-nav">
+    <a class="marca" href="index.html">
+      <span class="marca-icono" aria-hidden="true">M</span>
+      <span>Mercado <strong>Estudiantil</strong></span>
+    </a>
+
+    <nav class="nav-enlaces" aria-label="Navegación principal">
+      <a class="nav-enlace" href="index.html">Inicio</a>
+      <a class="nav-enlace activo" href="registroProducto.html">Publicar producto</a>
+      <span class="nav-usuario" id="nav-usuario"></span>
+      <button class="boton boton-fantasma boton-pequeno" type="button" id="boton-salir">Cerrar sesión</button>
+    </nav>
+  </header>
+
+  <main class="pagina-registro">
+    <div class="cabecera-registro">
+      <h1>Publicar un producto</h1>
+      <p>Completa los datos para poner tu producto a la venta.</p>
+    </div>
+
+    <section class="tarjeta-formulario">
+      <form id="form-producto" novalidate>
+        <div class="campo">
+          <label for="nombre">Nombre del producto</label>
+          <input type="text" id="nombre" name="nombre" placeholder="Ej. Calculadora científica" required>
+        </div>
+
+        <div class="fila-campos">
+          <div class="campo">
+            <label for="categoria">Categoría</label>
+            <select id="categoria" name="categoria" required></select>
+          </div>
+
+          <div class="campo">
+            <label for="precio">Precio</label>
+            <input type="text" id="precio" name="precio" inputmode="decimal" placeholder="Ej. 25.50" required>
+          </div>
+        </div>
+
+        <div class="campo campo-imagen">
+          <label for="imagen">Imagen o foto</label>
+          <input type="file" id="imagen" name="imagen" class="input-archivo" accept="image/*" required>
+          <p class="campo-ayuda">Formatos de imagen. Tamaño máximo: 10 MB.</p>
+          <img id="vista-previa" class="vista-previa" alt="Vista previa de la imagen" hidden>
+        </div>
+
+        <div class="campo">
+          <label for="cantidad">Cantidad</label>
+          <input type="number" id="cantidad" name="cantidad" min="1" step="1" inputmode="numeric" placeholder="Ej. 3" required>
+        </div>
+
+        <p class="mensaje-formulario" id="mensaje" role="alert"></p>
+
+        <button class="boton boton-primario boton-ancho" type="submit" id="boton-publicar">Publicar producto</button>
+      </form>
+    </section>
+  </main>
+
+  <footer class="pie">
+    <p>Mercado Estudiantil · Hecho para estudiantes</p>
+  </footer>
+
+  <script src="registroProducto.js"></script>
+</body>
+</html>

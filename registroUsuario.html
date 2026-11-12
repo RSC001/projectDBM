@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="es" data-pagina="registroUsuario">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Crear cuenta | Mercado Estudiantil</title>
+  <link rel="stylesheet" href="index.css">
+  <link rel="stylesheet" href="registroUsuario.css">
+  <script src="app.js"></script>
+</head>
+<body>
+  <header class="barra-nav">
+    <a class="marca" href="inicioSesion.html">
+      <span class="marca-icono" aria-hidden="true">M</span>
+      <span>Mercado <strong>Estudiantil</strong></span>
+    </a>
+
+    <nav class="nav-enlaces" aria-label="Navegación principal">
+      <a class="nav-enlace" href="inicioSesion.html">Ya tengo cuenta</a>
+    </nav>
+  </header>
+
+  <main class="contenedor-auth">
+    <section class="tarjeta-auth">
+      <div class="auth-cabecera">
+        <span class="auth-icono" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>
+            <circle cx="9" cy="7" r="4"></circle>
+            <path d="M22 21v-2a4 4 0 0 0-3-3.87"></path>
+            <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+          </svg>
+        </span>
+        <h1>Crear cuenta</h1>
+        <p>Únete al mercado de tu universidad.</p>
+      </div>
+
+      <form id="form-registro" novalidate>
+        <div class="campo">
+          <label for="correo">Correo institucional</label>
+          <input type="email" id="correo" name="correo" placeholder="tu.nombre@universidad.edu" autocomplete="email" required>
+        </div>
+
+        <div class="campo">
+          <label for="nombre">Nombre</label>
+          <input type="text" id="nombre" name="nombre" placeholder="Tu nombre" autocomplete="name" required>
+        </div>
+
+        <div class="campo">
+          <label for="contrasena">Contraseña</label>
+          <input type="password" id="contrasena" name="contrasena" placeholder="Crea tu contraseña" autocomplete="new-password" required>
+        </div>
+
+        <p class="mensaje-formulario" id="mensaje" role="alert"></p>
+
+        <button class="boton boton-primario boton-ancho" type="submit">Crear cuenta</button>
+      </form>
+
+      <p class="auth-pie">¿Ya tienes una cuenta? <a href="inicioSesion.html">Inicia sesión</a></p>
+    </section>
+  </main>
+
+  <script src="registroUsuario.js"></script>
+</body>
+</html>

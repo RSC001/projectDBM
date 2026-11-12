@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="es" data-pagina="sembrarDatos">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cargar datos de prueba | Mercado Estudiantil</title>
+  <link rel="stylesheet" href="index.css">
+  <style>
+    body {
+      background:
+        radial-gradient(circle at 12% 18%, rgba(79, 70, 229, 0.14), transparent 34%),
+        radial-gradient(circle at 88% 8%, rgba(139, 92, 246, 0.12), transparent 32%),
+        var(--fondo);
+    }
+
+    .contenedor-datos {
+      width: 100%;
+      max-width: 760px;
+      margin: 0 auto;
+      padding: clamp(32px, 7vw, 64px) 20px 20px;
+    }
+
+    .cabecera-datos {
+      margin-bottom: 24px;
+    }
+
+    .cabecera-datos h1 {
+      margin: 14px 0 8px;
+      font-size: clamp(2rem, 4vw, 2.8rem);
+      letter-spacing: -0.04em;
+    }
+
+    .cabecera-datos p {
+      max-width: 620px;
+      margin: 0;
+      color: var(--texto-suave);
+    }
+
+    .tarjeta-datos {
+      padding: clamp(22px, 4vw, 32px);
+      background: var(--superficie);
+      border: 1px solid var(--borde);
+      border-radius: var(--radio-grande);
+      box-shadow: var(--sombra-suave);
+    }
+
+    .resumen-datos {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .dato-resumen {
+      padding: 18px;
+      text-align: center;
+      background: var(--primario-suave);
+      border-radius: 14px;
+    }
+
+    .dato-resumen strong {
+      display: block;
+      color: var(--primario);
+      font-size: 2rem;
+      line-height: 1.1;
+    }
+
+    .dato-resumen span {
+      color: var(--texto-suave);
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+
+    .aviso-datos {
+      margin: 0 0 18px;
+      padding: 12px 14px;
+      color: #92400e;
+      background: #fffbeb;
+      border: 1px solid #fde68a;
+      border-radius: 12px;
+      font-size: 0.88rem;
+    }
+
+    .tarjeta-datos .boton + .boton,
+    .tarjeta-datos .boton + .mensaje-formulario {
+      margin-top: 10px;
+    }
+
+    .acciones-datos {
+      display: flex;
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    .acciones-datos .boton {
+      flex: 1;
+    }
+
+    @media (max-width: 520px) {
+      .contenedor-datos {
+        padding: 26px 16px 16px;
+      }
+
+      .resumen-datos {
+        grid-template-columns: 1fr;
+      }
+
+      .acciones-datos {
+        flex-direction: column;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="barra-nav">
+    <a class="marca" href="index.html">
+      <span class="marca-icono" aria-hidden="true">M</span>
+      <span>Mercado <strong>Estudiantil</strong></span>
+    </a>
+
+    <nav class="nav-enlaces" aria-label="Navegación principal">
+      <a class="nav-enlace" href="inicioSesion.html">Iniciar sesión</a>
+    </nav>
+  </header>
+
+  <main class="contenedor-datos">
+    <section class="cabecera-datos">
+      <span class="etiqueta">Solo para pruebas</span>
+      <h1>Cargar datos de prueba</h1>
+      <p>Este cargador guarda en tu navegador un conjunto de usuarios y productos aleatorios para probar la aplicación.</p>
+    </section>
+
+    <section class="tarjeta-datos">
+      <div class="resumen-datos">
+        <div class="dato-resumen">
+          <strong id="total-usuarios">10</strong>
+          <span>usuarios</span>
+        </div>
+        <div class="dato-resumen">
+          <strong id="total-productos">15</strong>
+          <span>productos</span>
+        </div>
+      </div>
+
+      <p class="aviso-datos">Al cargar los datos se reemplazan los usuarios y productos actuales, y se cierra la sesión activa. Las credenciales están en el archivo de texto.</p>
+
+      <a class="boton boton-secundario boton-ancho" href="usuariosPrueba.txt" target="_blank" rel="noopener">Ver usuarios y contraseñas</a>
+
+      <button class="boton boton-primario boton-ancho" type="button" id="boton-cargar">Cargar datos de prueba</button>
+
+      <p class="mensaje-formulario" id="mensaje" role="alert"></p>
+
+      <div class="acciones-datos" id="acciones" hidden>
+        <a class="boton boton-primario" href="inicioSesion.html">Ir a iniciar sesión</a>
+        <a class="boton boton-secundario" href="index.html">Abrir inicio</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="pie">
+    <p>Mercado Estudiantil · Datos solo para pruebas locales</p>
+  </footer>
+
+  <script src="datosPrueba.js"></script>
+  <script>
+    document.addEventListener("DOMContentLoaded", () => {
+      const datos = window.DATOS_PRUEBA;
+      const boton = document.getElementById("boton-cargar");
+      const mensaje = document.getElementById("mensaje");
+      const acciones = document.getElementById("acciones");
+
+      if (!datos || !Array.isArray(datos.usuarios) || !Array.isArray(datos.productos)) {
+        mensaje.textContent = "No se encontraron los datos de prueba.";
+        mensaje.className = "mensaje-formulario error";
+        boton.disabled = true;
+        return;
+      }
+
+      document.getElementById("total-usuarios").textContent = datos.usuarios.length;
+      document.getElementById("total-productos").textContent = datos.productos.length;
+
+      boton.addEventListener("click", () => {
+        try {
+          localStorage.setItem("marketplace_usuarios", JSON.stringify(datos.usuarios));
+          localStorage.setItem("marketplace_productos", JSON.stringify(datos.productos));
+          localStorage.removeItem("marketplace_sesion");
+
+          mensaje.textContent = "Datos cargados correctamente: " + datos.usuarios.length + " usuarios y " + datos.productos.length + " productos.";
+          mensaje.className = "mensaje-formulario exito";
+          acciones.hidden = false;
+          boton.textContent = "Volver a cargar datos";
+        } catch (error) {
+          mensaje.textContent = "No se pudieron guardar los datos. Revisa el almacenamiento del navegador.";
+          mensaje.className = "mensaje-formulario error";
+        }
+      });
+    });
+  </script>
+</body>
+</html>
