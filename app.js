@@ -95,6 +95,434 @@ function crearId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }
 
+function isNonEmptyString(value) {
+  return typeof value === "string" && value.trim() !== "";
+}
+
+function validateCommentText(text) {
+  const value = String(text == null ? "" : text).trim();
+
+  if (!value) {
+    return { ok: false, reason: "empty" };
+  }
+
+  if (Array.from(value).length > 500) {
+    return { ok: false, reason: "too_long" };
+  }
+
+  return { ok: true, value: value };
+}
+
+function isValidStoredComment(comment) {
+  if (!comment || typeof comment !== "object" || Array.isArray(comment)) {
+    return false;
+  }
+
+  if (
+    Object.prototype.hasOwnProperty.call(comment, "correo") ||
+    Object.prototype.hasOwnProperty.call(comment, "contrasena")
+  ) {
+    return false;
+  }
+
+  if (
+    !isNonEmptyString(comment.id) ||
+    !isNonEmptyString(comment.authorId) ||
+    !isNonEmptyString(comment.authorName)
+  ) {
+    return false;
+  }
+
+  if (comment.parentId !== null && !isNonEmptyString(comment.parentId)) {
+    return false;
+  }
+
+  if (typeof comment.text !== "string" || !validateCommentText(comment.text).ok) {
+    return false;
+  }
+
+  return typeof comment.createdAt === "string" &&
+    !Number.isNaN(Date.parse(comment.createdAt));
+}
+
+function sortComments(comments) {
+  const list = Array.isArray(comments) ? comments.slice() : [];
+
+  return list.sort((first, second) => {
+    const firstDate = first && typeof first.createdAt === "string" ? first.createdAt : "";
+    const secondDate = second && typeof second.createdAt === "string" ? second.createdAt : "";
+
+    if (firstDate < secondDate) {
+      return -1;
+    }
+
+    if (firstDate > secondDate) {
+      return 1;
+    }
+
+    const firstId = first && typeof first.id === "string" ? first.id : "";
+    const secondId = second && typeof second.id === "string" ? second.id : "";
+
+    if (firstId < secondId) {
+      return -1;
+    }
+
+    if (firstId > secondId) {
+      return 1;
+    }
+
+    return 0;
+  });
+}
+
+function buildCommentMap(comments) {
+  const validComments = (Array.isArray(comments) ? comments : []).filter(isValidStoredComment);
+  const rootsById = new Map();
+
+  sortComments(validComments.filter((comment) => comment.parentId === null))
+    .forEach((comment) => {
+      if (!rootsById.has(comment.id)) {
+        rootsById.set(comment.id, {
+          comment: comment,
+          replies: []
+        });
+      }
+    });
+
+  validComments.forEach((comment) => {
+    if (comment.parentId === null) {
+      return;
+    }
+
+    const root = rootsById.get(comment.parentId);
+
+    if (root) {
+      root.replies.push(comment);
+    }
+  });
+
+  const roots = Array.from(rootsById.values());
+
+  roots.forEach((root) => {
+    root.replies = sortComments(root.replies);
+  });
+
+  return roots;
+}
+
+function isSeller(product, session) {
+  return Boolean(
+    product &&
+    session &&
+    isNonEmptyString(product.vendedorId) &&
+    isNonEmptyString(session.id) &&
+    product.vendedorId === session.id
+  );
+}
+
+function canEditComment(comment, session) {
+  return Boolean(
+    comment &&
+    session &&
+    isNonEmptyString(comment.authorId) &&
+    isNonEmptyString(session.id) &&
+    comment.authorId === session.id
+  );
+}
+
+function canDeleteComment(comment, product, session) {
+  return Boolean(
+    comment &&
+    session &&
+    (canEditComment(comment, session) || isSeller(product, session))
+  );
+}
+
+function createComment(fields) {
+  const data = fields || {};
+
+  return {
+    id: data.id,
+    parentId: data.parentId == null ? null : data.parentId,
+    authorId: data.authorId,
+    authorName: data.authorName,
+    text: data.text,
+    createdAt: data.createdAt
+  };
+}
+
+function addCommentToProduct(product, comment) {
+  if (!product || typeof product !== "object" || Array.isArray(product)) {
+    return { ok: false, reason: "invalid_product" };
+  }
+
+  if (!isValidStoredComment(comment)) {
+    return { ok: false, reason: "invalid_comment" };
+  }
+
+  const comments = Array.isArray(product.comments) ? product.comments : [];
+
+  if (comments.some((item) => item && item.id === comment.id)) {
+    return { ok: false, reason: "duplicate_id" };
+  }
+
+  if (comment.parentId !== null) {
+    const parent = comments.find((item) => item && item.id === comment.parentId);
+
+    if (!parent || !isValidStoredComment(parent)) {
+      return { ok: false, reason: "parent_not_found" };
+    }
+
+    if (parent.parentId !== null) {
+      return { ok: false, reason: "reply_to_reply" };
+    }
+  }
+
+  return {
+    ok: true,
+    product: Object.assign({}, product, {
+      comments: comments.concat([comment])
+    })
+  };
+}
+
+function editCommentInProduct(product, commentId, session, text) {
+  if (!product || typeof product !== "object" || Array.isArray(product)) {
+    return { ok: false, reason: "invalid_product" };
+  }
+
+  const comments = Array.isArray(product.comments) ? product.comments : [];
+  const index = comments.findIndex((comment) => comment && comment.id === commentId);
+
+  if (index === -1) {
+    return { ok: false, reason: "comment_not_found" };
+  }
+
+  if (!canEditComment(comments[index], session)) {
+    return { ok: false, reason: "forbidden" };
+  }
+
+  const validation = validateCommentText(text);
+
+  if (!validation.ok) {
+    return { ok: false, reason: validation.reason };
+  }
+
+  const updatedComments = comments.map((comment, commentIndex) => {
+    if (commentIndex !== index) {
+      return comment;
+    }
+
+    return Object.assign({}, comment, { text: validation.value });
+  });
+
+  return {
+    ok: true,
+    product: Object.assign({}, product, { comments: updatedComments })
+  };
+}
+
+function deleteCommentInProduct(product, commentId, session) {
+  if (!product || typeof product !== "object" || Array.isArray(product)) {
+    return { ok: false, reason: "invalid_product" };
+  }
+
+  const comments = Array.isArray(product.comments) ? product.comments : [];
+  const comment = comments.find((item) => item && item.id === commentId);
+
+  if (!comment) {
+    return { ok: false, reason: "comment_not_found" };
+  }
+
+  if (!canDeleteComment(comment, product, session)) {
+    return { ok: false, reason: "forbidden" };
+  }
+
+  const removedIds = new Set([commentId]);
+
+  if (comment.parentId === null) {
+    comments.forEach((item) => {
+      if (item && item.parentId === commentId) {
+        removedIds.add(item.id);
+      }
+    });
+  }
+
+  const remainingComments = comments.filter((item) => !removedIds.has(item && item.id));
+
+  return {
+    ok: true,
+    product: Object.assign({}, product, { comments: remainingComments })
+  };
+}
+
+function getActiveCommentSession(session) {
+  const activeSession = obtenerSesion();
+
+  if (!activeSession) {
+    return null;
+  }
+
+  if (session && session.id && session.id !== activeSession.id) {
+    return null;
+  }
+
+  return activeSession;
+}
+
+function getProductComments(productId) {
+  const products = obtenerProductos();
+  const product = products.find((item) => item && item.id === productId);
+
+  if (!product) {
+    return { ok: false, reason: "product_not_found" };
+  }
+
+  if (product.comments !== undefined && !Array.isArray(product.comments)) {
+    return { ok: false, reason: "invalid_comments" };
+  }
+
+  return {
+    ok: true,
+    product: product,
+    comments: Array.isArray(product.comments) ? product.comments : []
+  };
+}
+
+function addProductComment(productId, text, parentId, session) {
+  const activeSession = getActiveCommentSession(session);
+
+  if (!activeSession) {
+    return { ok: false, reason: "no_session" };
+  }
+
+  const products = obtenerProductos();
+  const index = products.findIndex((item) => item && item.id === productId);
+
+  if (index === -1) {
+    return { ok: false, reason: "product_not_found" };
+  }
+
+  const product = products[index];
+
+  if (product.comments !== undefined && !Array.isArray(product.comments)) {
+    return { ok: false, reason: "invalid_comments" };
+  }
+
+  const validation = validateCommentText(text);
+
+  if (!validation.ok) {
+    return { ok: false, reason: validation.reason };
+  }
+
+  const comment = createComment({
+    id: crearId(),
+    parentId: parentId == null ? null : parentId,
+    authorId: activeSession.id,
+    authorName: activeSession.nombre,
+    text: validation.value,
+    createdAt: new Date().toISOString()
+  });
+  const result = addCommentToProduct(product, comment);
+
+  if (!result.ok) {
+    return result;
+  }
+
+  const updatedProducts = products.slice();
+  updatedProducts[index] = result.product;
+
+  if (!guardarProductos(updatedProducts)) {
+    return { ok: false, reason: "save_failed" };
+  }
+
+  return {
+    ok: true,
+    comment: comment,
+    comments: result.product.comments
+  };
+}
+
+function editProductComment(productId, commentId, text, session) {
+  const activeSession = getActiveCommentSession(session);
+
+  if (!activeSession) {
+    return { ok: false, reason: "no_session" };
+  }
+
+  const products = obtenerProductos();
+  const index = products.findIndex((item) => item && item.id === productId);
+
+  if (index === -1) {
+    return { ok: false, reason: "product_not_found" };
+  }
+
+  const product = products[index];
+
+  if (product.comments !== undefined && !Array.isArray(product.comments)) {
+    return { ok: false, reason: "invalid_comments" };
+  }
+
+  const result = editCommentInProduct(product, commentId, activeSession, text);
+
+  if (!result.ok) {
+    return result;
+  }
+
+  const updatedComments = result.product.comments;
+  const updatedProducts = products.slice();
+  updatedProducts[index] = result.product;
+
+  if (!guardarProductos(updatedProducts)) {
+    return { ok: false, reason: "save_failed" };
+  }
+
+  return {
+    ok: true,
+    comment: updatedComments.find((comment) => comment && comment.id === commentId),
+    comments: updatedComments
+  };
+}
+
+function deleteProductComment(productId, commentId, session) {
+  const activeSession = getActiveCommentSession(session);
+
+  if (!activeSession) {
+    return { ok: false, reason: "no_session" };
+  }
+
+  const products = obtenerProductos();
+  const index = products.findIndex((item) => item && item.id === productId);
+
+  if (index === -1) {
+    return { ok: false, reason: "product_not_found" };
+  }
+
+  const product = products[index];
+
+  if (product.comments !== undefined && !Array.isArray(product.comments)) {
+    return { ok: false, reason: "invalid_comments" };
+  }
+
+  const result = deleteCommentInProduct(product, commentId, activeSession);
+
+  if (!result.ok) {
+    return result;
+  }
+
+  const updatedProducts = products.slice();
+  updatedProducts[index] = result.product;
+
+  if (!guardarProductos(updatedProducts)) {
+    return { ok: false, reason: "save_failed" };
+  }
+
+  return {
+    ok: true,
+    comments: result.product.comments
+  };
+}
+
 function formatearPrecio(precio) {
   return "$" + Number(precio).toLocaleString("es-ES", {
     minimumFractionDigits: 2,
@@ -396,6 +824,10 @@ function abrirModalProducto(idProducto, alTerminar) {
   const contenido = document.createElement("div");
   contenido.className = "modal-contenido";
 
+  const comentarios = document.createElement("section");
+  comentarios.className = "modal-comentarios";
+  comentarios.setAttribute("aria-label", "Comentarios del producto");
+
   const categoria = document.createElement("span");
   categoria.className = "categoria";
   categoria.textContent = producto.categoria;
@@ -433,7 +865,7 @@ function abrirModalProducto(idProducto, alTerminar) {
   botonComprar.disabled = producto.cantidad <= 0;
 
   contenido.append(categoria, titulo, precio, detalles, botonComprar);
-  modal.append(botonCerrar, imagen, contenido);
+  modal.append(botonCerrar, imagen, contenido, comentarios);
   fondo.appendChild(modal);
 
   function cerrarModal() {
@@ -467,6 +899,11 @@ function abrirModalProducto(idProducto, alTerminar) {
   document.body.appendChild(fondo);
   document.body.classList.add("modal-abierto");
   document.addEventListener("keydown", alPresionarTecla);
+
+  if (typeof renderCommentsSection === "function") {
+    renderCommentsSection(comentarios, producto.id, null);
+  }
+
   botonCerrar.focus();
 }
 

@@ -1,0 +1,11 @@
+Usa Chrome DevToools para probar el Marketplace Estudiantil:
+
+1. Abre index.html en el navegador Brave.
+2. Registra tres productos nuevos con datos a tu criterio.
+3. Comprueba que los productos se registraron de manera correcta.
+4. Comprueba el funcionamiento de las funcionalidades de loggin, búsqueda, filtros y compra.
+5. Verifica que la parte de responsive funcione de manera adecuada, para el uso adecuado desde smartphones.
+5. Revisa la consola por si hay errores.
+6. Haz una captura en tamaño móvil (375 px de ancho).
+
+Dime qué has comprobado y si has encontrado algún problema.
