@@ -26,7 +26,7 @@ function createCommentElement(tag, className, text) {
   return element;
 }
 
-function createCommentButton(text, className, action, commentId) {
+function createCommentButton(text, className, action) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = className;
@@ -34,10 +34,6 @@ function createCommentButton(text, className, action, commentId) {
 
   if (action) {
     button.dataset.commentAction = action;
-  }
-
-  if (commentId) {
-    button.dataset.commentId = commentId;
   }
 
   return button;
@@ -162,7 +158,7 @@ function renderCommentsSection(container, productId, onChanged) {
 
     if (options.compact) {
       actions.appendChild(
-        createCommentButton("Cancelar", "boton boton-fantasma boton-pequeno", "cancel", options.commentId)
+        createCommentButton("Cancelar", "boton boton-fantasma boton-pequeno", "cancel")
       );
     }
 
@@ -246,18 +242,18 @@ function renderCommentsSection(container, productId, onChanged) {
 
     if (isRoot) {
       actions.appendChild(
-        createCommentButton("Responder", "comentario-accion", "reply", comment.id)
+        createCommentButton("Responder", "comentario-accion", "reply")
       );
     }
 
     if (canEditComment(comment, state.session)) {
       actions.appendChild(
-        createCommentButton("Editar", "comentario-accion", "edit", comment.id)
+        createCommentButton("Editar", "comentario-accion", "edit")
       );
     }
 
     if (canDeleteComment(comment, state.product, state.session)) {
-      const deleteButton = createCommentButton("Eliminar", "comentario-accion comentario-accion-peligro", "delete", comment.id);
+      const deleteButton = createCommentButton("Eliminar", "comentario-accion comentario-accion-peligro", "delete");
       deleteButton.dataset.hasReplies = replyCount > 0 ? "true" : "false";
       actions.appendChild(deleteButton);
     }
@@ -508,7 +504,7 @@ function renderCommentsSection(container, productId, onChanged) {
     }
 
     const action = actionButton.dataset.commentAction;
-    const article = actionButton.closest("[data-comment-id]");
+    const article = actionButton.closest("article.comentario");
 
     if (!article) {
       return;

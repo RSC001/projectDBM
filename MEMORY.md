@@ -17,10 +17,11 @@
 - `docs/constitution.md` fija seis principios: stack mínimo, specs primero, separación lógica/UI, tests con `node --test` sin dependencias, datos ficticios y código en inglés/interfaz y docs en español.
 - Spec `001-comments-section-for-product` redactada: hilo por producto, un nivel de respuestas, edición propia y moderación del vendedor.
 - Plan técnico creado: comentarios anidados en `marketplace_productos`, lógica pura en `app.js`, render en `comments-ui.js` y tests con `node --test`.
-- T1 completada: validación, mapa de un nivel, permisos, creación y mutaciones puras en `app.js`; 20 pruebas en `tests/comments.test.js`, todas correctas. No hay almacenamiento ni interfaz todavía.
+- T1-T6 implementadas: lógica pura y persistencia en `app.js`, UI en `comments-ui.js`, scripts en inicio/búsqueda y estilos en `index.css`; 33 pruebas, todas correctas.
+- Bug corregido en acciones de comentarios: los botones llevaban `data-comment-id` y `closest` devolvía el botón, no el artículo; ahora se usa `closest("article.comentario")`.
 
 ## Próximos pasos
-- T2: funciones de datos y persistencia; requiere aprobar el cambio de formato con el campo `comments`. No iniciar sin pedirlo.
-- No hay pendientes funcionales conocidos fuera de comentarios. Revisar copys si se pide.
+- T7: verificar manualmente en navegador con `file://`, incluido responder, editar, eliminar en cascada, persistencia y responsive.
+- No hay pendientes funcionales conocidos fuera de esa verificación. Revisar copys si se pide.
 - Si se añaden páginas, enlazar `index.css` y respetar el sistema visual.
 - Evitar volver a gradientes índigo/morado, sombras suaves genéricas o tipografías externas.
