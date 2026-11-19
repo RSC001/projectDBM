@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="es" data-pagina="pedidos">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pedidos y Ventas | Mercado Estudiantil</title>
+  <link rel="stylesheet" href="index.css">
+  <link rel="stylesheet" href="pedidos.css">
+  <script src="app.js"></script>
+</head>
+<body>
+  <header class="barra-nav">
+    <a class="marca" href="index.html">
+      <span class="marca-icono" aria-hidden="true">M</span>
+      <span>Mercado <strong>Estudiantil</strong></span>
+    </a>
+
+    <nav class="nav-enlaces" aria-label="Navegación principal">
+      <a class="nav-enlace" href="index.html">Inicio</a>
+      <a class="nav-enlace" href="registroProducto.html">Publicar producto</a>
+      <a class="nav-enlace activo" href="pedidos.html">Pedidos y Ventas</a>
+      <span class="nav-usuario" id="nav-usuario"></span>
+      <button class="boton boton-fantasma boton-pequeno" type="button" id="boton-salir">Cerrar sesión</button>
+    </nav>
+  </header>
+
+  <main class="orders-page">
+    <section class="orders-header">
+      <h1>Pedidos y Ventas</h1>
+      <p>Consulta las compras que has hecho y los pedidos recibidos en tus productos.</p>
+    </section>
+
+    <div class="orders-alerts" id="orders-alerts" aria-live="polite"></div>
+
+    <div class="orders-tabs" id="orders-tabs" role="tablist" aria-label="Pedidos y ventas">
+      <button class="orders-tab" id="tab-orders" type="button" role="tab" aria-selected="true" aria-controls="panel-orders" tabindex="0">Pedidos</button>
+      <button class="orders-tab" id="tab-sales" type="button" role="tab" aria-selected="false" aria-controls="panel-sales" tabindex="-1">Ventas</button>
+    </div>
+
+    <section class="orders-panel" id="panel-orders" role="tabpanel" aria-labelledby="tab-orders" tabindex="0">
+      <div class="estado-vacio" id="orders-empty">
+        <h3>No tienes pedidos todavía</h3>
+        <p>Cuando compres un producto, el pedido aparecerá aquí para que puedas seguirlo.</p>
+        <a class="boton boton-primario" href="index.html">Explorar productos</a>
+      </div>
+      <div class="orders-list" id="orders-list"></div>
+    </section>
+
+    <section class="orders-panel" id="panel-sales" role="tabpanel" aria-labelledby="tab-sales" tabindex="0" hidden>
+      <div class="estado-vacio" id="sales-empty">
+        <h3>Aún no tienes ventas</h3>
+        <p>Los pedidos de tus productos aparecerán aquí cuando alguien los compre.</p>
+        <a class="boton boton-primario" href="registroProducto.html">Publicar un producto</a>
+      </div>
+      <div class="orders-list" id="sales-list"></div>
+    </section>
+
+    <div class="orders-modal" id="order-modal"></div>
+  </main>
+
+  <footer class="pie">
+    <p>Mercado Estudiantil · Hecho para estudiantes</p>
+  </footer>
+
+  <script src="pedidos.js"></script>
+</body>
+</html>

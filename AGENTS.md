@@ -1,7 +1,7 @@
 # AGENTS.md
 
 ## Proyecto
-Marketplace estudiantil estático construido solo con HTML, CSS y JavaScript clásico. Sin gestor de paquetes, framework, paso de compilación, servidor ni suite de pruebas. Debe seguir funcionando al abrir `index.html` directamente con `file://`.
+Marketplace estudiantil estático construido solo con HTML, CSS y JavaScript clásico. Sin gestor de paquetes, framework, paso de compilación ni servidor; la lógica se prueba con `node --test` sin dependencias. Debe seguir funcionando al abrir `index.html` directamente con `file://`.
 
 ## Forma de trabajar
 - Haz sólo lo que se pide: no añadas funcionalidades por tu cuenta.
@@ -22,10 +22,11 @@ Marketplace estudiantil estático construido solo con HTML, CSS y JavaScript cl�
 - Nunca: añadir dependencias, frameworks o un paso de build.
 
 ## Verificación
-- No existen comandos de lint, typecheck ni pruebas. Verifica los cambios manualmente en un navegador y conserva el soporte para `file://`.
+- La lógica se verifica con `node --test` (sin dependencias). No hay comandos de lint ni typecheck; verifica la interfaz manualmente en un navegador y conserva el soporte para `file://`.
 - Abre `index.html` sin sesión: debe redirigir a `inicioSesion.html`.
 - Borra las claves de localStorage indicadas abajo para volver a un estado limpio.
-- Flujo principal: registro -> inicio de sesión -> publicar producto -> abrir detalle -> comprar hasta que el stock llegue a 0 -> buscar/filtrar -> cerrar sesión.
+- Flujo principal: registro -> inicio de sesión -> publicar producto -> abrir detalle -> comprar con cantidad -> revisar Pedidos y Ventas -> buscar/filtrar -> cerrar sesión. Para valoraciones, añade entregar un pedido -> valorar con 1–5 estrellas -> comprobar media, recuento, desglose e hilo.
+- `sembrarDatos.html` borra primero `marketplace_valoraciones` y, si ese borrado falla, no reemplaza usuarios/productos ni limpia la sesión.
 - La app no trae productos de ejemplo. Los datos de prueba opcionales están en `datosPrueba.js`; cárgalos desde `sembrarDatos.html`, que reemplaza usuarios/productos y limpia la sesión. Las credenciales están en `usuariosPrueba.txt`.
 
 ## Arquitectura
@@ -37,11 +38,14 @@ Marketplace estudiantil estático construido solo con HTML, CSS y JavaScript cl�
 - `CATEGORIAS` en `app.js` es la única fuente de categorías; las listas desplegables se llenan con `llenarSelectCategorias()`.
 
 ## Datos y comportamiento
-- Claves de localStorage: `marketplace_usuarios`, `marketplace_sesion`, `marketplace_productos`.
+- Claves de localStorage: `marketplace_usuarios`, `marketplace_sesion`, `marketplace_productos`, `marketplace_pedidos`, `marketplace_mensajes` y `marketplace_valoraciones`. No se permiten claves adicionales.
+- `marketplace_pedidos` guarda pedidos y marcadores internos de reconciliación; `marketplace_mensajes`, los mensajes de cada pedido; `marketplace_valoraciones`, las valoraciones de producto.
+- Sólo el comprador de un pedido `Entregado` con producto existente puede valorar; las valoraciones son inmutables, anónimas en la interfaz (sin nombre, correo ni identificador del comprador) y no se editan ni eliminan.
 - La sesión guarda `{id, correo, nombre}`. Las contraseñas se guardan en texto plano en `marketplace_usuarios`; es una demo local, no autenticación segura para producción.
 - Forma de producto: `id, nombre, categoria, precio, imagen (data URL), cantidad, vistas, vendedorId, vendedorNombre, fecha`.
 - Abrir el modal de producto incrementa `vistas`; el inicio muestra todos los productos ordenados por vistas descendentes.
-- Comprar decrementa `cantidad` en 1 y deshabilita los controles de compra en 0. No hay carrito ni proceso de pago.
+- Comprar desde el modal descuenta la cantidad elegida y crea un pedido Pendiente con código de entrega. No hay carrito ni proceso de pago.
+- Pedidos y Ventas vive en `pedidos.html` con dos pestañas y detalle modal; el chat se cierra al entregar o cancelar el pedido.
 - Las imágenes se redimensionan/comprimen a JPEG con lado máximo de 1000px antes de guardarse; límite de entrada de 10 MB. Cuidado con la cuota de localStorage.
 - La búsqueda es del lado del cliente mediante `?q=` y combina categoría con rangos de precio fijos.
 - Los precios usan `$` y formato `es-ES`. Los textos de la interfaz y los identificadores del código están en español; mantenlos así.

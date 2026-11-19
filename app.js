@@ -1,7 +1,10 @@
 const CLAVES = {
   usuarios: "marketplace_usuarios",
   sesion: "marketplace_sesion",
-  productos: "marketplace_productos"
+  productos: "marketplace_productos",
+  pedidos: "marketplace_pedidos",
+  mensajes: "marketplace_mensajes",
+  valoraciones: "marketplace_valoraciones"
 };
 
 const CATEGORIAS = [
@@ -80,7 +83,7 @@ function guardarProductos(productos) {
 
 function protegerPagina() {
   const pagina = document.documentElement.dataset.pagina;
-  const paginasProtegidas = ["index", "busqueda", "registroProducto"];
+  const paginasProtegidas = ["index", "busqueda", "registroProducto", "pedidos"];
 
   if (paginasProtegidas.includes(pagina) && !obtenerSesion()) {
     window.location.replace("inicioSesion.html");
@@ -208,6 +211,737 @@ function buildCommentMap(comments) {
   });
 
   return roots;
+}
+
+function obtenerTituloHilo(recuentoComentarios, recuentoValoraciones) {
+  const comentarios = Number.isInteger(recuentoComentarios) && recuentoComentarios > 0
+    ? recuentoComentarios
+    : 0;
+  const valoraciones = Number.isInteger(recuentoValoraciones) && recuentoValoraciones > 0
+    ? recuentoValoraciones
+    : 0;
+
+  if (comentarios === 0 && valoraciones === 0) {
+    return "Comentarios y valoraciones";
+  }
+
+  if (comentarios > 0 && valoraciones > 0) {
+    return "Comentarios y valoraciones";
+  }
+
+  return valoraciones > 0 ? "Valoraciones" : "Comentarios";
+}
+
+function marcaTemporalHilo(fecha) {
+  const marca = Date.parse(fecha);
+
+  return Number.isNaN(marca) ? 0 : marca;
+}
+
+function idEntradaHilo(entrada) {
+  return entrada.tipo === "comentario" ? entrada.comment.id : entrada.valoracion.id;
+}
+
+function fechaEntradaHilo(entrada) {
+  return entrada.tipo === "comentario" ? entrada.comment.createdAt : entrada.valoracion.fecha;
+}
+
+// Más reciente primero; en empate de fecha, id ascendente como texto.
+function compararRaicesHilo(primera, segunda) {
+  const diferencia = marcaTemporalHilo(fechaEntradaHilo(segunda)) -
+    marcaTemporalHilo(fechaEntradaHilo(primera));
+
+  if (diferencia !== 0) {
+    return diferencia;
+  }
+
+  const primerId = idEntradaHilo(primera);
+  const segundoId = idEntradaHilo(segunda);
+
+  if (primerId < segundoId) {
+    return -1;
+  }
+
+  return primerId > segundoId ? 1 : 0;
+}
+
+function construirHiloProducto(comentarios, valoraciones, productoId) {
+  const raices = buildCommentMap(comentarios).map((entrada) => ({
+    tipo: "comentario",
+    comment: entrada.comment,
+    replies: entrada.replies.slice()
+  }));
+  const delProducto = (Array.isArray(valoraciones) ? valoraciones : [])
+    .filter((valoracion) => valoracion && valoracion.productoId === productoId);
+
+  seleccionarValoracionesUnicas(delProducto).forEach((valoracion) => {
+    raices.push({ tipo: "valoracion", valoracion: valoracion });
+  });
+
+  return raices.sort(compararRaicesHilo);
+}
+
+function obtenerHiloProducto(productoId) {
+  const resultado = getProductComments(productoId);
+
+  if (!resultado.ok) {
+    return resultado;
+  }
+
+  const validas = obtenerValoracionesValidas();
+  const raices = construirHiloProducto(resultado.comments, validas, productoId);
+  const recuentoComentarios = raices.reduce((total, entrada) => (
+    entrada.tipo === "comentario" ? total + 1 + entrada.replies.length : total
+  ), 0);
+  const recuentoValoraciones = raices.filter((entrada) => entrada.tipo === "valoracion").length;
+
+  return {
+    ok: true,
+    product: resultado.product,
+    raices: raices,
+    titulo: obtenerTituloHilo(recuentoComentarios, recuentoValoraciones),
+    resumen: calcularResumenValoraciones(validas, productoId)
+  };
+}
+
+function validarEstrellas(valor) {
+  if (typeof valor !== "number" || !Number.isInteger(valor) || valor < 1 || valor > 5) {
+    return { ok: false, reason: "invalid_stars" };
+  }
+
+  return { ok: true, value: valor };
+}
+
+function normalizarComentarioValoracion(comentario) {
+  if (comentario === null || comentario === undefined) {
+    return { ok: true, value: null };
+  }
+
+  if (typeof comentario !== "string") {
+    return { ok: false, reason: "invalid_comment" };
+  }
+
+  const value = comentario.trim();
+
+  if (!value) {
+    return { ok: true, value: null };
+  }
+
+  if (Array.from(value).length > 500) {
+    return { ok: false, reason: "too_long" };
+  }
+
+  return { ok: true, value: value };
+}
+
+function crearValoracion(campos) {
+  const datos = campos && typeof campos === "object" ? campos : {};
+  const comentario = normalizarComentarioValoracion(datos.comentario);
+  const valoracion = {
+    id: datos.id,
+    pedidoId: datos.pedidoId,
+    productoId: datos.productoId,
+    compradorId: datos.compradorId,
+    estrellas: datos.estrellas,
+    fecha: datos.fecha
+  };
+
+  if (comentario.ok && comentario.value !== null) {
+    valoracion.comentario = comentario.value;
+  }
+
+  return valoracion;
+}
+
+function esValoracionAlmacenadaValida(valoracion) {
+  if (!valoracion || typeof valoracion !== "object" || Array.isArray(valoracion)) {
+    return false;
+  }
+
+  const clavesPrivadas = ["correo", "contrasena", "email", "password", "compradorNombre"];
+
+  if (clavesPrivadas.some((clave) => Object.prototype.hasOwnProperty.call(valoracion, clave))) {
+    return false;
+  }
+
+  if (
+    !isNonEmptyString(valoracion.id) ||
+    !isNonEmptyString(valoracion.pedidoId) ||
+    !isNonEmptyString(valoracion.productoId) ||
+    !isNonEmptyString(valoracion.compradorId)
+  ) {
+    return false;
+  }
+
+  if (!validarEstrellas(valoracion.estrellas).ok) {
+    return false;
+  }
+
+  if (!normalizarComentarioValoracion(valoracion.comentario).ok) {
+    return false;
+  }
+
+  return typeof valoracion.fecha === "string" &&
+    !Number.isNaN(Date.parse(valoracion.fecha));
+}
+
+function seleccionarValoracionesUnicas(valoraciones) {
+  const lista = (Array.isArray(valoraciones) ? valoraciones : [])
+    .filter(esValoracionAlmacenadaValida);
+  const porPedido = new Map();
+
+  lista.forEach((valoracion) => {
+    const actual = porPedido.get(valoracion.pedidoId);
+
+    if (!actual) {
+      porPedido.set(valoracion.pedidoId, valoracion);
+      return;
+    }
+
+    const fechaActual = Date.parse(actual.fecha);
+    const fechaCandidata = Date.parse(valoracion.fecha);
+
+    if (
+      fechaCandidata < fechaActual ||
+      (fechaCandidata === fechaActual && valoracion.id < actual.id)
+    ) {
+      porPedido.set(valoracion.pedidoId, valoracion);
+    }
+  });
+
+  return Array.from(porPedido.values());
+}
+
+function resolverValoracionesValidas(valoraciones, pedidos, productos, usuarios) {
+  const listaValoraciones = Array.isArray(valoraciones) ? valoraciones : [];
+  const listaPedidos = Array.isArray(pedidos) ? pedidos : [];
+  const listaProductos = Array.isArray(productos) ? productos : [];
+  const listaUsuarios = Array.isArray(usuarios) ? usuarios : [];
+  const usuariosPorId = new Set(
+    listaUsuarios
+      .filter((usuario) => usuario && isNonEmptyString(usuario.id))
+      .map((usuario) => usuario.id)
+  );
+  const pedidosPorId = new Map();
+
+  listaPedidos.forEach((pedido) => {
+    if (isValidStoredOrder(pedido) && !pedidosPorId.has(pedido.id)) {
+      pedidosPorId.set(pedido.id, pedido);
+    }
+  });
+
+  const validasGlobalmente = listaValoraciones.filter((valoracion) => {
+    if (!esValoracionAlmacenadaValida(valoracion)) {
+      return false;
+    }
+
+    const pedido = pedidosPorId.get(valoracion.pedidoId);
+
+    if (!pedido || pedido.status !== "Entregado") {
+      return false;
+    }
+
+    if (valoracion.productoId !== pedido.product.id) {
+      return false;
+    }
+
+    if (valoracion.compradorId !== pedido.buyerId) {
+      return false;
+    }
+
+    if (!usuariosPorId.has(pedido.buyerId) || !usuariosPorId.has(pedido.sellerId)) {
+      return false;
+    }
+
+    const producto = listaProductos.find((item) => (
+      item &&
+      item.id === valoracion.productoId &&
+      item.vendedorId === pedido.sellerId
+    ));
+
+    return Boolean(producto);
+  });
+
+  return seleccionarValoracionesUnicas(validasGlobalmente);
+}
+
+function puedeValorarPedido(pedido, producto, sesion, valoracionesValidas) {
+  if (!sesion || !isNonEmptyString(sesion.id)) {
+    return { ok: false, reason: "no_session" };
+  }
+
+  if (!pedido) {
+    return { ok: false, reason: "order_not_found" };
+  }
+
+  if (!isValidStoredOrder(pedido)) {
+    return { ok: false, reason: "invalid_order" };
+  }
+
+  if (pedido.buyerId !== sesion.id) {
+    return { ok: false, reason: "forbidden" };
+  }
+
+  if (pedido.status !== "Entregado") {
+    return { ok: false, reason: "invalid_state" };
+  }
+
+  if (
+    !producto ||
+    typeof producto !== "object" ||
+    Array.isArray(producto) ||
+    producto.id !== pedido.product.id ||
+    producto.vendedorId !== pedido.sellerId
+  ) {
+    return { ok: false, reason: "product_not_found" };
+  }
+
+  const yaValorada = (Array.isArray(valoracionesValidas) ? valoracionesValidas : [])
+    .some((valoracion) => valoracion && valoracion.pedidoId === pedido.id);
+
+  if (yaValorada) {
+    return { ok: false, reason: "already_rated" };
+  }
+
+  return { ok: true };
+}
+
+function obtenerEstadoValoracionPedido(pedido, producto, sesion, valoracionesValidas) {
+  if (!pedido || !isValidStoredOrder(pedido)) {
+    return "no_valorable";
+  }
+
+  if (!sesion || !isNonEmptyString(sesion.id) || sesion.id !== pedido.buyerId) {
+    return "no_comprador";
+  }
+
+  if (pedido.status === "Pendiente") {
+    return "pendiente";
+  }
+
+  if (pedido.status === "Cancelado") {
+    return "cancelado";
+  }
+
+  const productoActual = producto &&
+    typeof producto === "object" &&
+    !Array.isArray(producto)
+    ? producto
+    : null;
+
+  if (
+    !productoActual ||
+    productoActual.id !== pedido.product.id ||
+    productoActual.vendedorId !== pedido.sellerId
+  ) {
+    return "producto_eliminado";
+  }
+
+  const valorada = (Array.isArray(valoracionesValidas) ? valoracionesValidas : [])
+    .some((valoracion) => valoracion && valoracion.pedidoId === pedido.id);
+
+  return valorada ? "valorada" : "sin_valorar";
+}
+
+function obtenerValoracionesCrudas() {
+  const valoraciones = leer(CLAVES.valoraciones, []);
+  return Array.isArray(valoraciones) ? valoraciones : [];
+}
+
+function esErrorDeCuotaLlena(error) {
+  return Boolean(
+    error &&
+    (
+      error.name === "QuotaExceededError" ||
+      error.name === "NS_ERROR_DOM_QUOTA_REACHED" ||
+      error.code === 22 ||
+      error.code === 1014
+    )
+  );
+}
+
+function guardarValoraciones(valoraciones) {
+  if (!Array.isArray(valoraciones)) {
+    return { ok: false, reason: "save_failed" };
+  }
+
+  try {
+    localStorage.setItem(CLAVES.valoraciones, JSON.stringify(valoraciones));
+    return { ok: true };
+  } catch (error) {
+    return {
+      ok: false,
+      reason: esErrorDeCuotaLlena(error) ? "storage_full" : "save_failed"
+    };
+  }
+}
+
+function obtenerValoracionesValidas() {
+  return resolverValoracionesValidas(
+    obtenerValoracionesCrudas(),
+    obtenerPedidosCrudos(),
+    obtenerProductos(),
+    obtenerUsuarios()
+  );
+}
+
+function obtenerValoracionDePedido(pedidoId, valoracionesValidas) {
+  if (!isNonEmptyString(pedidoId)) {
+    return null;
+  }
+
+  const lista = Array.isArray(valoracionesValidas)
+    ? valoracionesValidas
+    : obtenerValoracionesValidas();
+  const coincidentes = seleccionarValoracionesUnicas(
+    lista.filter((valoracion) => valoracion && valoracion.pedidoId === pedidoId)
+  );
+
+  return coincidentes.length > 0 ? coincidentes[0] : null;
+}
+
+function buscarPedidoCrudoPorId(pedidos, pedidoId) {
+  return (Array.isArray(pedidos) ? pedidos : []).find((pedido) => (
+    pedido &&
+    typeof pedido === "object" &&
+    !Array.isArray(pedido) &&
+    pedido.id === pedidoId
+  )) || null;
+}
+
+function buscarProductoActualDePedido(productos, pedido) {
+  return (Array.isArray(productos) ? productos : []).find((producto) => (
+    producto &&
+    typeof producto === "object" &&
+    !Array.isArray(producto) &&
+    producto.id === pedido.product.id &&
+    producto.vendedorId === pedido.sellerId
+  )) || null;
+}
+
+function validarEnvioValoracion(
+  pedidoId,
+  sesion,
+  pedidos,
+  productos,
+  usuarios,
+  valoracionesCrudas
+) {
+  const pedido = buscarPedidoCrudoPorId(pedidos, pedidoId);
+
+  if (!pedido) {
+    return { ok: false, reason: "order_not_found" };
+  }
+
+  if (!isValidStoredOrder(pedido)) {
+    return { ok: false, reason: "invalid_order" };
+  }
+
+  if (pedido.buyerId !== sesion.id) {
+    return { ok: false, reason: "forbidden" };
+  }
+
+  if (pedido.status !== "Entregado") {
+    return { ok: false, reason: "invalid_state" };
+  }
+
+  const producto = buscarProductoActualDePedido(productos, pedido);
+
+  if (!producto) {
+    return { ok: false, reason: "product_not_found" };
+  }
+
+  const valoracionesValidas = resolverValoracionesValidas(
+    valoracionesCrudas,
+    pedidos,
+    productos,
+    usuarios
+  );
+
+  if (obtenerValoracionDePedido(pedido.id, valoracionesValidas)) {
+    return { ok: false, reason: "already_rated" };
+  }
+
+  return { ok: true, pedido: pedido, producto: producto };
+}
+
+function enviarValoracion(pedidoId, estrellas, comentario, sesion, opciones) {
+  const activeSession = getActiveOperationSession(sesion);
+
+  if (!activeSession) {
+    return { ok: false, reason: "no_session" };
+  }
+
+  const estrellasValidadas = validarEstrellas(estrellas);
+
+  if (!estrellasValidadas.ok) {
+    return { ok: false, reason: "invalid_stars" };
+  }
+
+  const comentarioValidado = normalizarComentarioValoracion(comentario);
+
+  if (!comentarioValidado.ok) {
+    return { ok: false, reason: "invalid_comment" };
+  }
+
+  const primeraValidacion = validarEnvioValoracion(
+    pedidoId,
+    activeSession,
+    obtenerPedidosCrudos(),
+    obtenerProductos(),
+    obtenerUsuarios(),
+    obtenerValoracionesCrudas()
+  );
+
+  if (!primeraValidacion.ok) {
+    return primeraValidacion;
+  }
+
+  const sesionFinal = getActiveOperationSession(sesion);
+
+  if (!sesionFinal) {
+    return { ok: false, reason: "no_session" };
+  }
+
+  const pedidosFinales = obtenerPedidosCrudos();
+  const productosFinales = obtenerProductos();
+  const usuariosFinales = obtenerUsuarios();
+  const crudasFinales = obtenerValoracionesCrudas();
+  const segundaValidacion = validarEnvioValoracion(
+    pedidoId,
+    sesionFinal,
+    pedidosFinales,
+    productosFinales,
+    usuariosFinales,
+    crudasFinales
+  );
+
+  if (!segundaValidacion.ok) {
+    return segundaValidacion;
+  }
+
+  const valoracion = crearValoracion({
+    id: opciones && isNonEmptyString(opciones.id) ? opciones.id : crearId(),
+    pedidoId: segundaValidacion.pedido.id,
+    productoId: segundaValidacion.pedido.product.id,
+    compradorId: sesionFinal.id,
+    estrellas: estrellasValidadas.value,
+    comentario: comentarioValidado.value,
+    fecha: resolvePurchaseDate(opciones)
+  });
+  const guardado = guardarValoraciones(crudasFinales.concat([valoracion]));
+
+  if (!guardado.ok) {
+    return guardado;
+  }
+
+  return { ok: true, valoracion: valoracion };
+}
+
+function calcularResumenValoraciones(valoraciones, productoId) {
+  const resumenVacio = {
+    hay: false,
+    media: null,
+    recuento: 0,
+    desglose: null
+  };
+
+  if (!isNonEmptyString(productoId)) {
+    return resumenVacio;
+  }
+
+  const delProducto = (Array.isArray(valoraciones) ? valoraciones : [])
+    .filter((valoracion) => valoracion && valoracion.productoId === productoId);
+  const validas = seleccionarValoracionesUnicas(delProducto);
+
+  if (validas.length === 0) {
+    return resumenVacio;
+  }
+
+  const desglose = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+  let suma = 0;
+
+  validas.forEach((valoracion) => {
+    suma += valoracion.estrellas;
+    desglose[valoracion.estrellas] += 1;
+  });
+
+  return {
+    hay: true,
+    media: suma / validas.length,
+    recuento: validas.length,
+    desglose: desglose
+  };
+}
+
+function redondearMediaHalfUp(media) {
+  if (typeof media !== "number" || !Number.isFinite(media)) {
+    return null;
+  }
+
+  return Math.round((media + Number.EPSILON) * 10) / 10;
+}
+
+function formatearMedia(media) {
+  const redondeada = redondearMediaHalfUp(media);
+
+  if (redondeada === null) {
+    return null;
+  }
+
+  return redondeada.toFixed(1).replace(".", ",");
+}
+
+function formatearRecuentoValoraciones(recuento) {
+  if (!Number.isInteger(recuento) || recuento < 0) {
+    return null;
+  }
+
+  return recuento === 1 ? "1 valoración" : `${recuento} valoraciones`;
+}
+
+function formatearResumenValoraciones(resumen) {
+  if (!resumen || resumen.hay !== true) {
+    return null;
+  }
+
+  const media = formatearMedia(resumen.media);
+  const recuento = formatearRecuentoValoraciones(resumen.recuento);
+
+  if (media === null || recuento === null) {
+    return null;
+  }
+
+  return `${media} de 5 estrellas · ${recuento}`;
+}
+
+function textoAccesibleValoraciones(resumen) {
+  if (!resumen || resumen.hay !== true) {
+    return null;
+  }
+
+  const media = formatearMedia(resumen.media);
+  const recuento = formatearRecuentoValoraciones(resumen.recuento);
+
+  if (media === null || recuento === null) {
+    return null;
+  }
+
+  return `Media: ${media} de 5 estrellas. ${recuento}.`;
+}
+
+function formatearDesgloseValoraciones(desglose) {
+  if (!desglose || typeof desglose !== "object" || Array.isArray(desglose)) {
+    return null;
+  }
+
+  return [5, 4, 3, 2, 1].map((estrellas) => {
+    const cantidad = Number.isInteger(desglose[estrellas]) && desglose[estrellas] >= 0
+      ? desglose[estrellas]
+      : 0;
+    const etiqueta = estrellas === 1 ? "1 estrella" : `${estrellas} estrellas`;
+
+    return `${etiqueta}: ${formatearRecuentoValoraciones(cantidad)}`;
+  });
+}
+
+function formatearEtiquetaEstrellas(estrellas) {
+  const validacion = validarEstrellas(estrellas);
+
+  if (!validacion.ok) {
+    return null;
+  }
+
+  return `${validacion.value} de 5 estrellas`;
+}
+
+function formatearTextoContadorValoraciones(cantidad) {
+  const total = Number.isInteger(cantidad) && cantidad > 0 ? cantidad : 0;
+
+  return total === 1
+    ? "1 pedido pendiente de valorar"
+    : total + " pedidos pendientes de valorar";
+}
+
+function esPedidoPendienteDeValorar(pedido, productos, valoraciones, sesion) {
+  if (!sesion || !isNonEmptyString(sesion.id)) {
+    return false;
+  }
+
+  if (!pedido || !isValidStoredOrder(pedido) || pedido.buyerId !== sesion.id) {
+    return false;
+  }
+
+  if (pedido.status !== "Entregado") {
+    return false;
+  }
+
+  if (!buscarProductoActualDePedido(productos, pedido)) {
+    return false;
+  }
+
+  return !(Array.isArray(valoraciones) ? valoraciones : []).some((valoracion) => (
+    valoracion && valoracion.pedidoId === pedido.id
+  ));
+}
+
+function contarPendientesValoracion(pedidos, productos, valoraciones, sesion) {
+  return (Array.isArray(pedidos) ? pedidos : []).filter((pedido) => (
+    esPedidoPendienteDeValorar(pedido, productos, valoraciones, sesion)
+  )).length;
+}
+
+function actualizarContadorValoraciones() {
+  const sesion = obtenerSesion();
+  const total = sesion
+    ? contarPendientesValoracion(
+      obtenerPedidosComprador(sesion),
+      obtenerProductos(),
+      obtenerValoracionesValidas(),
+      sesion
+    )
+    : 0;
+
+  const enlace = typeof document.querySelector === "function"
+    ? document.querySelector('a[href="pedidos.html"]')
+    : null;
+
+  if (!enlace) {
+    return total;
+  }
+
+  const existente = typeof enlace.querySelector === "function"
+    ? enlace.querySelector(".nav-contador-valoraciones")
+    : null;
+
+  if (total <= 0) {
+    if (existente && typeof existente.remove === "function") {
+      existente.remove();
+    }
+
+    return total;
+  }
+
+  const contenedor = existente || document.createElement("span");
+  contenedor.className = "nav-contador-valoraciones";
+  contenedor.textContent = "";
+
+  const numero = document.createElement("span");
+  numero.className = "nav-contador-valoraciones-numero";
+  numero.setAttribute("aria-hidden", "true");
+  numero.textContent = String(total);
+
+  const texto = document.createElement("span");
+  texto.className = "solo-lector";
+  texto.textContent = formatearTextoContadorValoraciones(total);
+
+  contenedor.append(numero, texto);
+
+  if (!existente && typeof enlace.appendChild === "function") {
+    enlace.appendChild(contenedor);
+  }
+
+  return total;
 }
 
 function isSeller(product, session) {
@@ -530,6 +1264,578 @@ function formatearPrecio(precio) {
   });
 }
 
+function obtenerMensajeErrorCompra(reason) {
+  const mensajes = {
+    no_session: "Tu sesión ha caducado. Inicia sesión de nuevo.",
+    invalid_quantity: "Elige una cantidad entera de al menos 1.",
+    insufficient_stock: "No hay suficientes unidades disponibles. Elige una cantidad menor.",
+    self_purchase: "No puedes comprar tu propio producto.",
+    product_not_found: "Este producto ya no está disponible.",
+    codes_exhausted: "No hay códigos de entrega disponibles. Inténtalo más tarde.",
+    save_failed_sin_cambios: "No se pudo guardar la compra. No se descontó stock; inténtalo de nuevo.",
+    order_save_failed: "No se pudo registrar el pedido. Se devolvió el stock; inténtalo de nuevo.",
+    inconsistent_stock: "No se pudo completar la compra y el stock necesita revisión. Revisa Pedidos y Ventas."
+  };
+
+  return mensajes[reason] || "No se pudo completar la compra. Inténtalo de nuevo.";
+}
+
+function validatePurchaseQuantity(value, stock) {
+  if (typeof value !== "number" && typeof value !== "string") {
+    return { ok: false, reason: "invalid_quantity" };
+  }
+
+  if (typeof value === "string" && value.trim() === "") {
+    return { ok: false, reason: "invalid_quantity" };
+  }
+
+  const quantity = Number(value);
+
+  if (!Number.isInteger(quantity) || quantity < 1) {
+    return { ok: false, reason: "invalid_quantity" };
+  }
+
+  const available = Number(stock);
+  const limit = Number.isNaN(available) ? Infinity : available;
+
+  if (quantity > limit) {
+    return { ok: false, reason: "insufficient_stock" };
+  }
+
+  return { ok: true, value: quantity };
+}
+
+function isValidOrderCode(code) {
+  return typeof code === "string" && /^\d{5}$/.test(code);
+}
+
+function generateOrderCode(orders, random) {
+  const list = Array.isArray(orders) ? orders : [];
+  const max = 100000;
+  const used = new Set();
+
+  list.forEach((order) => {
+    if (order && isValidOrderCode(order.deliveryCode)) {
+      used.add(order.deliveryCode);
+    }
+  });
+
+  if (used.size >= max) {
+    return null;
+  }
+
+  const generator = typeof random === "function" ? random : Math.random;
+  const pickIndex = () => {
+    const value = Number(generator());
+
+    if (!Number.isFinite(value)) {
+      return Math.floor(Math.random() * max);
+    }
+
+    return Math.abs(Math.floor(value * max)) % max;
+  };
+
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const candidate = String(pickIndex()).padStart(5, "0");
+
+    if (!used.has(candidate)) {
+      return candidate;
+    }
+  }
+
+  const start = pickIndex();
+
+  for (let offset = 0; offset < max; offset++) {
+    const candidate = String((start + offset) % max).padStart(5, "0");
+
+    if (!used.has(candidate)) {
+      return candidate;
+    }
+  }
+
+  return null;
+}
+
+function createProductSnapshot(product, quantity) {
+  const source = product && typeof product === "object" ? product : {};
+
+  return {
+    id: source.id,
+    name: source.nombre,
+    category: source.categoria,
+    unitPrice: source.precio,
+    image: source.imagen,
+    quantity: quantity
+  };
+}
+
+function createOrder(fields) {
+  const data = fields || {};
+  const snapshot = data.product && typeof data.product === "object"
+    ? Object.assign({}, data.product)
+    : {};
+
+  if (snapshot.quantity === undefined && data.quantity !== undefined) {
+    snapshot.quantity = data.quantity;
+  }
+
+  const unitPrice = Number(snapshot.unitPrice);
+  const quantity = Number(snapshot.quantity);
+
+  return {
+    id: data.id,
+    buyerId: data.buyerId,
+    buyerName: data.buyerName,
+    sellerId: data.sellerId,
+    sellerName: data.sellerName,
+    product: snapshot,
+    total: unitPrice * quantity,
+    createdAt: data.createdAt,
+    status: "Pendiente",
+    deliveryCode: data.deliveryCode !== undefined ? data.deliveryCode : data.code,
+    deliveredAt: null,
+    cancelledAt: null,
+    cancelledBy: null,
+    stockReturned: null
+  };
+}
+
+function isValidStoredOrder(order) {
+  if (!order || typeof order !== "object" || Array.isArray(order)) {
+    return false;
+  }
+
+  if (Object.prototype.hasOwnProperty.call(order, "kind")) {
+    return false;
+  }
+
+  const privateKeys = ["correo", "contrasena", "email", "password"];
+
+  if (privateKeys.some((key) => Object.prototype.hasOwnProperty.call(order, key))) {
+    return false;
+  }
+
+  if (
+    !isNonEmptyString(order.id) ||
+    !isNonEmptyString(order.buyerId) ||
+    !isNonEmptyString(order.buyerName) ||
+    !isNonEmptyString(order.sellerId) ||
+    !isNonEmptyString(order.sellerName)
+  ) {
+    return false;
+  }
+
+  const product = order.product;
+
+  if (!product || typeof product !== "object" || Array.isArray(product)) {
+    return false;
+  }
+
+  if (privateKeys.some((key) => Object.prototype.hasOwnProperty.call(product, key))) {
+    return false;
+  }
+
+  if (
+    !isNonEmptyString(product.id) ||
+    !isNonEmptyString(product.name) ||
+    !isNonEmptyString(product.category) ||
+    typeof product.image !== "string" ||
+    typeof product.unitPrice !== "number" ||
+    !Number.isFinite(product.unitPrice) ||
+    product.unitPrice < 0 ||
+    !Number.isInteger(product.quantity) ||
+    product.quantity < 1
+  ) {
+    return false;
+  }
+
+  if (
+    typeof order.total !== "number" ||
+    !Number.isFinite(order.total) ||
+    order.total !== product.unitPrice * product.quantity
+  ) {
+    return false;
+  }
+
+  if (
+    !isValidOrderCode(order.deliveryCode) ||
+    typeof order.createdAt !== "string" ||
+    Number.isNaN(Date.parse(order.createdAt))
+  ) {
+    return false;
+  }
+
+  if (!["Pendiente", "Entregado", "Cancelado"].includes(order.status)) {
+    return false;
+  }
+
+  if (
+    order.deliveredAt !== null &&
+    (typeof order.deliveredAt !== "string" || Number.isNaN(Date.parse(order.deliveredAt)))
+  ) {
+    return false;
+  }
+
+  if (
+    order.cancelledAt !== null &&
+    (typeof order.cancelledAt !== "string" || Number.isNaN(Date.parse(order.cancelledAt)))
+  ) {
+    return false;
+  }
+
+  if (
+    order.cancelledBy !== null &&
+    order.cancelledBy !== "buyer" &&
+    order.cancelledBy !== "seller"
+  ) {
+    return false;
+  }
+
+  if (order.stockReturned !== null && typeof order.stockReturned !== "boolean") {
+    return false;
+  }
+
+  if (order.status === "Pendiente") {
+    return order.deliveredAt === null &&
+      order.cancelledAt === null &&
+      order.cancelledBy === null &&
+      order.stockReturned === null;
+  }
+
+  if (order.status === "Entregado") {
+    return typeof order.deliveredAt === "string" &&
+      order.cancelledAt === null &&
+      order.cancelledBy === null &&
+      order.stockReturned === null;
+  }
+
+  return typeof order.cancelledAt === "string" &&
+    (order.cancelledBy === "buyer" || order.cancelledBy === "seller") &&
+    typeof order.stockReturned === "boolean" &&
+    order.deliveredAt === null;
+}
+
+function isValidStoredMessage(message) {
+  if (!message || typeof message !== "object" || Array.isArray(message)) {
+    return false;
+  }
+
+  const privateKeys = ["correo", "contrasena", "email", "password"];
+
+  if (privateKeys.some((key) => Object.prototype.hasOwnProperty.call(message, key))) {
+    return false;
+  }
+
+  if (
+    !isNonEmptyString(message.id) ||
+    !isNonEmptyString(message.orderId) ||
+    !isNonEmptyString(message.authorId) ||
+    !isNonEmptyString(message.authorName)
+  ) {
+    return false;
+  }
+
+  if (typeof message.text !== "string" || !validateCommentText(message.text).ok) {
+    return false;
+  }
+
+  return typeof message.createdAt === "string" &&
+    !Number.isNaN(Date.parse(message.createdAt));
+}
+
+function sortOrdersNewestFirst(orders) {
+  const list = Array.isArray(orders) ? orders.slice() : [];
+
+  return list.sort((first, second) => {
+    const firstDate = first && typeof first.createdAt === "string" ? first.createdAt : "";
+    const secondDate = second && typeof second.createdAt === "string" ? second.createdAt : "";
+
+    if (firstDate < secondDate) {
+      return 1;
+    }
+
+    if (firstDate > secondDate) {
+      return -1;
+    }
+
+    const firstId = first && typeof first.id === "string" ? first.id : "";
+    const secondId = second && typeof second.id === "string" ? second.id : "";
+
+    if (firstId < secondId) {
+      return -1;
+    }
+
+    if (firstId > secondId) {
+      return 1;
+    }
+
+    return 0;
+  });
+}
+
+function sortMessagesOldestFirst(messages) {
+  const list = Array.isArray(messages) ? messages.slice() : [];
+
+  return list.sort((first, second) => {
+    const firstDate = first && typeof first.createdAt === "string" ? first.createdAt : "";
+    const secondDate = second && typeof second.createdAt === "string" ? second.createdAt : "";
+
+    if (firstDate < secondDate) {
+      return -1;
+    }
+
+    if (firstDate > secondDate) {
+      return 1;
+    }
+
+    const firstId = first && typeof first.id === "string" ? first.id : "";
+    const secondId = second && typeof second.id === "string" ? second.id : "";
+
+    if (firstId < secondId) {
+      return -1;
+    }
+
+    if (firstId > secondId) {
+      return 1;
+    }
+
+    return 0;
+  });
+}
+
+function isOrderParticipant(order, session) {
+  if (!order || typeof order !== "object" || !session || !isNonEmptyString(session.id)) {
+    return false;
+  }
+
+  return (
+    (isNonEmptyString(order.buyerId) && order.buyerId === session.id) ||
+    (isNonEmptyString(order.sellerId) && order.sellerId === session.id)
+  );
+}
+
+function canViewOrder(order, session) {
+  return isOrderParticipant(order, session);
+}
+
+function canDeliverOrder(order, session) {
+  return Boolean(
+    order &&
+    session &&
+    isNonEmptyString(session.id) &&
+    isNonEmptyString(order.sellerId) &&
+    order.sellerId === session.id &&
+    order.status === "Pendiente"
+  );
+}
+
+function canCancelOrder(order, session) {
+  return isOrderParticipant(order, session) && order.status === "Pendiente";
+}
+
+function canSendChatMessage(order, session) {
+  return isOrderParticipant(order, session) && order.status === "Pendiente";
+}
+
+function validateChatMessage(text) {
+  return validateCommentText(text);
+}
+
+function filterOrdersForSession(orders, users, session, role) {
+  if (!session || !isNonEmptyString(session.id) || (role !== "buyer" && role !== "seller")) {
+    return [];
+  }
+
+  const userList = Array.isArray(users) ? users : [];
+  const userIds = new Set(
+    userList
+      .filter((user) => user && isNonEmptyString(user.id))
+      .map((user) => user.id)
+  );
+  const list = Array.isArray(orders) ? orders : [];
+
+  const filtered = list.filter((order) => {
+    if (!isValidStoredOrder(order)) {
+      return false;
+    }
+
+    if (!userIds.has(order.buyerId) || !userIds.has(order.sellerId)) {
+      return false;
+    }
+
+    return role === "buyer" ? order.buyerId === session.id : order.sellerId === session.id;
+  });
+
+  return sortOrdersNewestFirst(filtered);
+}
+
+function esMarcadorDeReconciliacion(registro) {
+  return Boolean(
+    registro &&
+    typeof registro === "object" &&
+    !Array.isArray(registro) &&
+    (registro.kind === "pending_purchase" || registro.kind === "pending_cancel")
+  );
+}
+
+function obtenerPedidosCrudos() {
+  const pedidos = leer(CLAVES.pedidos, []);
+  return Array.isArray(pedidos) ? pedidos : [];
+}
+
+function obtenerPedidos() {
+  return obtenerPedidosCrudos().filter((registro) => isValidStoredOrder(registro));
+}
+
+function obtenerPedidoVisible(orderId, session) {
+  if (!session || !isNonEmptyString(session.id) || !isNonEmptyString(orderId)) {
+    return null;
+  }
+
+  const order = findValidStoredOrder(obtenerPedidos(), orderId);
+
+  if (!order || !canViewOrder(order, session)) {
+    return null;
+  }
+
+  const userIds = new Set(
+    obtenerUsuarios()
+      .filter((user) => user && isNonEmptyString(user.id))
+      .map((user) => user.id)
+  );
+
+  if (!userIds.has(order.buyerId) || !userIds.has(order.sellerId)) {
+    return null;
+  }
+
+  return order;
+}
+
+function obtenerPedidosComprador(session) {
+  return filterOrdersForSession(obtenerPedidos(), obtenerUsuarios(), session, "buyer");
+}
+
+function obtenerPedidosVendedor(session) {
+  return filterOrdersForSession(obtenerPedidos(), obtenerUsuarios(), session, "seller");
+}
+
+function guardarPedidosCrudos(lista) {
+  if (!Array.isArray(lista)) {
+    return false;
+  }
+
+  return guardar(CLAVES.pedidos, lista);
+}
+
+function obtenerMarcadoresReconciliacion() {
+  return obtenerPedidosCrudos().filter(esMarcadorDeReconciliacion);
+}
+
+function obtenerMensajes() {
+  const mensajes = leer(CLAVES.mensajes, []);
+  return Array.isArray(mensajes) ? mensajes.filter((mensaje) => isValidStoredMessage(mensaje)) : [];
+}
+
+function guardarMensajes(mensajes) {
+  if (!Array.isArray(mensajes)) {
+    return false;
+  }
+
+  return guardar(CLAVES.mensajes, mensajes);
+}
+
+function obtenerMensajesPedido(orderId, session) {
+  if (!session || !isNonEmptyString(session.id)) {
+    return [];
+  }
+
+  const order = obtenerPedidoVisible(orderId, session);
+
+  if (!order) {
+    return [];
+  }
+
+  return sortMessagesOldestFirst(
+    obtenerMensajes().filter((message) => message.orderId === orderId)
+  );
+}
+
+function enviarMensaje(orderId, text, session, options) {
+  const activeSession = getActiveOperationSession(session);
+
+  if (!activeSession) {
+    return { ok: false, reason: "no_session" };
+  }
+
+  const order = findValidStoredOrder(obtenerPedidosCrudos(), orderId);
+
+  if (!order) {
+    return { ok: false, reason: "order_not_found" };
+  }
+
+  const isBuyer = order.buyerId === activeSession.id;
+  const isSeller = order.sellerId === activeSession.id;
+
+  if (!isBuyer && !isSeller) {
+    return { ok: false, reason: "forbidden" };
+  }
+
+  if (order.status !== "Pendiente") {
+    return { ok: false, reason: "invalid_state" };
+  }
+
+  const validation = validateChatMessage(text);
+
+  if (!validation.ok) {
+    return { ok: false, reason: validation.reason };
+  }
+
+  const message = {
+    id: crearId(),
+    orderId: order.id,
+    authorId: activeSession.id,
+    authorRole: isBuyer ? "buyer" : "seller",
+    authorName: isBuyer ? order.buyerName : order.sellerName,
+    text: validation.value,
+    createdAt: resolvePurchaseDate(options)
+  };
+  const stored = leer(CLAVES.mensajes, []);
+  const messages = Array.isArray(stored) ? stored : [];
+
+  if (!guardarMensajes(messages.concat(message))) {
+    return { ok: false, reason: "save_failed" };
+  }
+
+  return { ok: true, message: message };
+}
+
+let formateadorFechaHora = null;
+
+function obtenerFormateadorFechaHora() {
+  if (!formateadorFechaHora) {
+    formateadorFechaHora = new Intl.DateTimeFormat("es-ES", {
+      dateStyle: "medium",
+      timeStyle: "short"
+    });
+  }
+
+  return formateadorFechaHora;
+}
+
+function formatearFechaHora(iso) {
+  if (typeof iso !== "string" || iso.trim() === "") {
+    return "Fecha no disponible";
+  }
+
+  const fecha = new Date(iso);
+
+  if (Number.isNaN(fecha.getTime())) {
+    return "Fecha no disponible";
+  }
+
+  return obtenerFormateadorFechaHora().format(fecha);
+}
+
 function llenarSelectCategorias(select, textoInicial) {
   if (!select) {
     return;
@@ -649,49 +1955,578 @@ function comprimirImagen(archivo) {
   });
 }
 
-function comprarProducto(idProducto, alTerminar) {
-  if (!obtenerSesion()) {
-    window.location.href = "inicioSesion.html";
-    return;
+function resolvePurchaseDate(options) {
+  const now = options && options.now;
+
+  if (typeof now === "function") {
+    const value = now();
+    return value && typeof value.toISOString === "function" ? value.toISOString() : value;
   }
 
+  if (now && typeof now.toISOString === "function") {
+    return now.toISOString();
+  }
+
+  if (typeof now === "string") {
+    return now;
+  }
+
+  return new Date().toISOString();
+}
+
+function removeReconciliationMarker(markerId) {
+  const actuales = obtenerPedidosCrudos();
+  const restantes = actuales.filter((registro) => !(
+    registro &&
+    registro.id === markerId &&
+    esMarcadorDeReconciliacion(registro)
+  ));
+
+  return guardarPedidosCrudos(restantes);
+}
+
+function descartarMarcador(markerId) {
+  if (!isNonEmptyString(markerId)) {
+    return false;
+  }
+
+  return removeReconciliationMarker(markerId);
+}
+
+function detectarInconsistencias() {
+  const registros = obtenerPedidosCrudos();
+  const pedidos = registros.filter((registro) => isValidStoredOrder(registro));
   const productos = obtenerProductos();
-  const indice = productos.findIndex((producto) => producto.id === idProducto);
+  const marcadores = registros.filter(esMarcadorDeReconciliacion);
+  const avisos = [];
+
+  marcadores.forEach((marker) => {
+    const pedido = pedidos.find((item) => item.id === marker.orderId);
+    const producto = productos.find((item) => item && item.id === marker.productId);
+    const stock = producto && Number.isInteger(producto.cantidad) ? producto.cantidad : null;
+    const previousStock = marker.previousStock;
+    const quantity = marker.quantity;
+    const numerosValidos = Number.isInteger(previousStock) &&
+      Number.isInteger(quantity) &&
+      quantity > 0;
+
+    const avisar = (type, severity, message) => {
+      avisos.push({
+        id: marker.id,
+        markerId: marker.id,
+        kind: marker.kind,
+        orderId: marker.orderId,
+        productId: marker.productId,
+        previousStock: previousStock,
+        quantity: quantity,
+        currentStock: stock,
+        type: type,
+        severity: severity,
+        message: message
+      });
+    };
+
+    const revisarStock = (stockEsperado, tipoInconsistente, mensajeInconsistente, mensajeRevertido) => {
+      if (stock === null || !numerosValidos) {
+        avisar(
+          "manual_review",
+          "warning",
+          "No se pudo comprobar el stock del producto " + marker.productId + "; requiere revisión manual."
+        );
+        return;
+      }
+
+      if (stock === stockEsperado) {
+        avisar("possible_inconsistency", "warning", mensajeInconsistente);
+        return;
+      }
+
+      if (stock === previousStock) {
+        avisar("reverted", "info", mensajeRevertido);
+        return;
+      }
+
+      avisar(
+        "manual_review",
+        "warning",
+        "El stock del producto " + marker.productId + " no coincide con el intento registrado; requiere revisión manual."
+      );
+    };
+
+    if (marker.kind === "pending_purchase") {
+      if (pedido) {
+        avisar(
+          "completed",
+          "info",
+          "La compra del pedido " + marker.orderId + " ya está registrada; el marcador es residual."
+        );
+        return;
+      }
+
+      revisarStock(
+        previousStock - quantity,
+        "possible_inconsistency",
+        "Se descontó stock del producto " + marker.productId + " sin pedido asociado; revisa la posible inconsistencia.",
+        "El stock del producto " + marker.productId + " se revirtió correctamente tras un intento fallido."
+      );
+      return;
+    }
+
+    if (pedido && pedido.status === "Cancelado") {
+      avisar(
+        "completed",
+        "info",
+        "La cancelación del pedido " + marker.orderId + " ya está registrada; el marcador es residual."
+      );
+      return;
+    }
+
+    if (pedido && pedido.status === "Pendiente") {
+      revisarStock(
+        previousStock + quantity,
+        "possible_inconsistency",
+        "Se devolvió stock del producto " + marker.productId + " sin que el pedido figure como cancelado; revisa la posible inconsistencia.",
+        "La devolución de stock del producto " + marker.productId + " se revirtió correctamente."
+      );
+      return;
+    }
+
+    avisar(
+      "manual_review",
+      "warning",
+      "La cancelación del pedido " + marker.orderId + " no coincide con el estado actual; requiere revisión manual."
+    );
+  });
+
+  return avisos;
+}
+
+function comprarProducto(productId, quantity, callback, options) {
+  if (typeof quantity === "function") {
+    options = callback;
+    callback = quantity;
+    quantity = 1;
+  } else if (callback && typeof callback === "object" && !options) {
+    options = callback;
+    callback = null;
+  }
+
+  const config = options && typeof options === "object" ? options : {};
+  const finalizar = (resultado) => {
+    if (typeof callback === "function") {
+      callback(resultado);
+    }
+
+    return resultado;
+  };
+
+  const session = obtenerSesion();
+
+  if (!session) {
+    return finalizar({ ok: false, reason: "no_session" });
+  }
+
+  const validation = validatePurchaseQuantity(quantity, Infinity);
+
+  if (!validation.ok) {
+    return finalizar({ ok: false, reason: validation.reason });
+  }
+
+  const cantidad = validation.value;
+
+  let productos = obtenerProductos();
+  let indice = productos.findIndex((producto) => producto && producto.id === productId);
 
   if (indice === -1) {
-    mostrarAviso("Este producto ya no está disponible.");
-    if (alTerminar) {
-      alTerminar();
+    return finalizar({ ok: false, reason: "product_not_found" });
+  }
+
+  let producto = productos[indice];
+
+  if (producto.vendedorId === session.id) {
+    return finalizar({ ok: false, reason: "self_purchase" });
+  }
+
+  if (!Number.isInteger(producto.cantidad) || producto.cantidad < cantidad) {
+    return finalizar({ ok: false, reason: "insufficient_stock" });
+  }
+
+  let pedidosCrudos = obtenerPedidosCrudos();
+  let codigo = generateOrderCode(
+    pedidosCrudos.filter((registro) => isValidStoredOrder(registro)),
+    config.random
+  );
+
+  if (!codigo) {
+    return finalizar({ ok: false, reason: "codes_exhausted" });
+  }
+
+  const vendedorId = producto.vendedorId;
+
+  productos = obtenerProductos();
+  indice = productos.findIndex((item) => item && item.id === productId);
+
+  if (indice === -1) {
+    return finalizar({ ok: false, reason: "product_not_found" });
+  }
+
+  producto = productos[indice];
+
+  if (producto.vendedorId !== vendedorId) {
+    return finalizar({ ok: false, reason: "product_not_found" });
+  }
+
+  if (producto.vendedorId === session.id) {
+    return finalizar({ ok: false, reason: "self_purchase" });
+  }
+
+  if (!Number.isInteger(producto.cantidad) || producto.cantidad < cantidad) {
+    return finalizar({ ok: false, reason: "insufficient_stock" });
+  }
+
+  pedidosCrudos = obtenerPedidosCrudos();
+
+  const codigoOcupado = pedidosCrudos.some((registro) => (
+    isValidStoredOrder(registro) && registro.deliveryCode === codigo
+  ));
+
+  if (codigoOcupado) {
+    codigo = generateOrderCode(
+      pedidosCrudos.filter((registro) => isValidStoredOrder(registro)),
+      config.random
+    );
+
+    if (!codigo) {
+      return finalizar({ ok: false, reason: "codes_exhausted" });
     }
-    return;
   }
 
-  const producto = productos[indice];
+  const usuarios = obtenerUsuarios();
+  const vendedor = usuarios.find((usuario) => usuario && usuario.id === producto.vendedorId);
+  const vendedorNombre = isNonEmptyString(producto.vendedorNombre)
+    ? producto.vendedorNombre
+    : vendedor && isNonEmptyString(vendedor.nombre)
+      ? vendedor.nombre
+      : "";
 
-  if (producto.cantidad <= 0) {
-    mostrarAviso("Este producto está agotado.");
-    if (alTerminar) {
-      alTerminar();
+  const productoValido = isNonEmptyString(producto.id) &&
+    isNonEmptyString(producto.nombre) &&
+    isNonEmptyString(producto.categoria) &&
+    typeof producto.imagen === "string" &&
+    typeof producto.precio === "number" &&
+    Number.isFinite(producto.precio) &&
+    isNonEmptyString(producto.vendedorId) &&
+    vendedorNombre !== "";
+
+  if (!productoValido) {
+    return finalizar({ ok: false, reason: "product_not_found" });
+  }
+
+  const previousStock = producto.cantidad;
+  const createdAt = resolvePurchaseDate(config);
+  const order = createOrder({
+    id: crearId(),
+    buyerId: session.id,
+    buyerName: session.nombre,
+    sellerId: producto.vendedorId,
+    sellerName: vendedorNombre,
+    product: createProductSnapshot(producto, cantidad),
+    code: codigo,
+    createdAt: createdAt
+  });
+
+  const marker = {
+    kind: "pending_purchase",
+    id: crearId(),
+    orderId: order.id,
+    productId: producto.id,
+    previousStock: previousStock,
+    quantity: cantidad,
+    createdAt: createdAt
+  };
+
+  if (!guardarPedidosCrudos(pedidosCrudos.concat(marker))) {
+    return finalizar({ ok: false, reason: "save_failed_sin_cambios" });
+  }
+
+  const productosActualizados = productos.slice();
+  productosActualizados[indice] = Object.assign({}, producto, {
+    cantidad: previousStock - cantidad
+  });
+
+  if (!guardarProductos(productosActualizados)) {
+    removeReconciliationMarker(marker.id);
+    return finalizar({ ok: false, reason: "save_failed_sin_cambios" });
+  }
+
+  const pedidosConMarcador = obtenerPedidosCrudos();
+  const pedidosFinales = pedidosConMarcador.filter((registro) => !(
+    registro &&
+    registro.id === marker.id &&
+    esMarcadorDeReconciliacion(registro)
+  ));
+  pedidosFinales.push(order);
+
+  if (!guardarPedidosCrudos(pedidosFinales)) {
+    const productosReleidos = obtenerProductos();
+    const indiceReversion = productosReleidos.findIndex((item) => (
+      item && item.id === producto.id
+    ));
+    let revertido = false;
+
+    if (indiceReversion !== -1) {
+      productosReleidos[indiceReversion] = Object.assign(
+        {},
+        productosReleidos[indiceReversion],
+        { cantidad: previousStock }
+      );
+      revertido = guardarProductos(productosReleidos);
     }
-    return;
+
+    if (revertido) {
+      removeReconciliationMarker(marker.id);
+      return finalizar({ ok: false, reason: "order_save_failed" });
+    }
+
+    return finalizar({ ok: false, reason: "inconsistent_stock" });
   }
 
-  producto.cantidad = producto.cantidad - 1;
+  return finalizar({ ok: true, order: order });
+}
 
-  if (!guardarProductos(productos)) {
-    mostrarAviso("No se pudo completar la compra. Inténtalo de nuevo.");
-    return;
+function getActiveOperationSession(session) {
+  const activeSession = obtenerSesion();
+
+  if (!activeSession) {
+    return null;
   }
 
-  if (producto.cantidad === 0) {
-    mostrarAviso("Compra realizada. El producto se ha agotado.");
-  } else {
-    mostrarAviso("Compra realizada correctamente.");
+  if (session && session.id && session.id !== activeSession.id) {
+    return null;
   }
 
-  if (alTerminar) {
-    alTerminar();
+  return activeSession;
+}
+
+function findValidStoredOrder(orders, orderId) {
+  if (!Array.isArray(orders)) {
+    return null;
   }
+
+  return orders.find((order) => isValidStoredOrder(order) && order.id === orderId) || null;
+}
+
+function buildCancellationResult(order, role, stockReturned) {
+  const isBuyer = role === "buyer";
+
+  return {
+    ok: true,
+    order: order,
+    cancelledBy: role,
+    cancelledByUser: {
+      id: isBuyer ? order.buyerId : order.sellerId,
+      name: isBuyer ? order.buyerName : order.sellerName,
+      role: role
+    },
+    stockReturned: stockReturned,
+    legend: isBuyer ? "Cancelado por el comprador" : "Cancelado por el vendedor",
+    stockMessage: stockReturned
+      ? "Se devolvió el stock al producto."
+      : "No se devolvió stock porque el producto ya no está disponible."
+  };
+}
+
+function entregarPedido(orderId, code, session, options) {
+  const activeSession = getActiveOperationSession(session);
+
+  if (!activeSession) {
+    return { ok: false, reason: "no_session" };
+  }
+
+  if (!isValidOrderCode(code)) {
+    return { ok: false, reason: "invalid_code" };
+  }
+
+  const pedidosCrudos = obtenerPedidosCrudos();
+  const order = findValidStoredOrder(pedidosCrudos, orderId);
+
+  if (!order) {
+    return { ok: false, reason: "order_not_found" };
+  }
+
+  if (order.sellerId !== activeSession.id) {
+    return { ok: false, reason: "forbidden" };
+  }
+
+  if (order.status !== "Pendiente") {
+    return { ok: false, reason: "invalid_state" };
+  }
+
+  if (order.deliveryCode !== code) {
+    return { ok: false, reason: "wrong_code" };
+  }
+
+  const updatedOrder = Object.assign({}, order, {
+    status: "Entregado",
+    deliveredAt: resolvePurchaseDate(options)
+  });
+  const pedidosActualizados = pedidosCrudos.map((registro) => (
+    registro && registro.id === order.id && isValidStoredOrder(registro)
+      ? updatedOrder
+      : registro
+  ));
+
+  if (!guardarPedidosCrudos(pedidosActualizados)) {
+    return { ok: false, reason: "save_failed" };
+  }
+
+  return { ok: true, order: updatedOrder };
+}
+
+function cancelarPedido(orderId, session, options) {
+  const activeSession = getActiveOperationSession(session);
+
+  if (!activeSession) {
+    return { ok: false, reason: "no_session" };
+  }
+
+  const pedidosCrudos = obtenerPedidosCrudos();
+  const order = findValidStoredOrder(pedidosCrudos, orderId);
+
+  if (!order) {
+    return { ok: false, reason: "order_not_found" };
+  }
+
+  const isBuyer = order.buyerId === activeSession.id;
+  const isSeller = order.sellerId === activeSession.id;
+
+  if (!isBuyer && !isSeller) {
+    return { ok: false, reason: "forbidden" };
+  }
+
+  if (order.status !== "Pendiente") {
+    return { ok: false, reason: "invalid_state" };
+  }
+
+  const role = isBuyer ? "buyer" : "seller";
+  const cancelledAt = resolvePurchaseDate(options);
+  const productos = obtenerProductos();
+  const indiceProducto = productos.findIndex((producto) => (
+    producto && producto.id === order.product.id
+  ));
+  const producto = indiceProducto === -1 ? null : productos[indiceProducto];
+  const puedeDevolverStock = Boolean(
+    producto &&
+    Number.isInteger(producto.cantidad) &&
+    producto.cantidad >= 0
+  );
+
+  if (puedeDevolverStock) {
+    const previousStock = producto.cantidad;
+    const marker = {
+      kind: "pending_cancel",
+      id: crearId(),
+      orderId: order.id,
+      productId: producto.id,
+      previousStock: previousStock,
+      quantity: order.product.quantity,
+      createdAt: cancelledAt
+    };
+
+    if (!guardarPedidosCrudos(pedidosCrudos.concat(marker))) {
+      return { ok: false, reason: "save_failed_sin_cambios" };
+    }
+
+    const productosActualizados = productos.slice();
+    productosActualizados[indiceProducto] = Object.assign({}, producto, {
+      cantidad: previousStock + order.product.quantity
+    });
+
+    if (!guardarProductos(productosActualizados)) {
+      removeReconciliationMarker(marker.id);
+      return { ok: false, reason: "save_failed_sin_cambios" };
+    }
+
+    const cancelledOrder = Object.assign({}, order, {
+      status: "Cancelado",
+      cancelledAt: cancelledAt,
+      cancelledBy: role,
+      stockReturned: true
+    });
+    const pedidosConMarcador = pedidosCrudos.concat(marker);
+    const pedidosFinales = pedidosConMarcador.filter((registro) => !(
+      registro &&
+      (
+        (registro.id === marker.id && esMarcadorDeReconciliacion(registro)) ||
+        (registro.id === order.id && isValidStoredOrder(registro))
+      )
+    ));
+    pedidosFinales.push(cancelledOrder);
+
+    if (!guardarPedidosCrudos(pedidosFinales)) {
+      const productosReleidos = obtenerProductos();
+      const indiceReversion = productosReleidos.findIndex((item) => (
+        item && item.id === producto.id
+      ));
+      let revertido = false;
+
+      if (indiceReversion !== -1) {
+        productosReleidos[indiceReversion] = Object.assign(
+          {},
+          productosReleidos[indiceReversion],
+          { cantidad: previousStock }
+        );
+        revertido = guardarProductos(productosReleidos);
+      }
+
+      if (revertido) {
+        removeReconciliationMarker(marker.id);
+        return { ok: false, reason: "cancel_save_failed" };
+      }
+
+      return { ok: false, reason: "inconsistent_stock" };
+    }
+
+    return buildCancellationResult(cancelledOrder, role, true);
+  }
+
+  const cancelledOrder = Object.assign({}, order, {
+    status: "Cancelado",
+    cancelledAt: cancelledAt,
+    cancelledBy: role,
+    stockReturned: false
+  });
+  const pedidosActualizados = pedidosCrudos.map((registro) => (
+    registro && registro.id === order.id && isValidStoredOrder(registro)
+      ? cancelledOrder
+      : registro
+  ));
+
+  if (!guardarPedidosCrudos(pedidosActualizados)) {
+    return { ok: false, reason: "save_failed_sin_cambios" };
+  }
+
+  return buildCancellationResult(cancelledOrder, role, false);
+}
+
+function agregarTextoValoracionAccesible(contenedor, resumen) {
+  const textoVisible = formatearResumenValoraciones(resumen);
+  const textoAccesible = textoAccesibleValoraciones(resumen);
+
+  if (textoVisible === null || textoAccesible === null) {
+    return false;
+  }
+
+  const visible = document.createElement("span");
+  visible.setAttribute("aria-hidden", "true");
+  visible.textContent = textoVisible;
+
+  const alternativo = document.createElement("span");
+  alternativo.className = "solo-lector";
+  alternativo.textContent = textoAccesible;
+
+  contenedor.append(visible, alternativo);
+  return true;
 }
 
 function crearTarjetaProducto(producto, alTerminar) {
@@ -701,6 +2536,7 @@ function crearTarjetaProducto(producto, alTerminar) {
   const botonImagen = document.createElement("button");
   botonImagen.type = "button";
   botonImagen.className = "tarjeta-imagen-boton";
+  botonImagen.dataset.idProducto = producto.id;
   botonImagen.setAttribute("aria-label", "Ver detalles de " + producto.nombre);
   botonImagen.addEventListener("click", () => {
     abrirModalProducto(producto.id, alTerminar);
@@ -741,6 +2577,20 @@ function crearTarjetaProducto(producto, alTerminar) {
   titulo.appendChild(botonTitulo);
   cuerpo.appendChild(titulo);
 
+  const resumenValoraciones = calcularResumenValoraciones(
+    obtenerValoracionesValidas(),
+    producto.id
+  );
+
+  if (resumenValoraciones.hay) {
+    const valoracion = document.createElement("p");
+    valoracion.className = "tarjeta-valoracion";
+
+    if (agregarTextoValoracionAccesible(valoracion, resumenValoraciones)) {
+      cuerpo.appendChild(valoracion);
+    }
+  }
+
   const meta = document.createElement("div");
   meta.className = "tarjeta-meta";
 
@@ -773,17 +2623,54 @@ function crearTarjetaProducto(producto, alTerminar) {
   const botonComprar = document.createElement("button");
   botonComprar.type = "button";
   botonComprar.className = "boton boton-primario boton-pequeno";
-  botonComprar.textContent = "Comprar";
-  botonComprar.disabled = producto.cantidad <= 0;
-  botonComprar.addEventListener("click", () => {
-    comprarProducto(producto.id, alTerminar);
-  });
+
+  const sesion = obtenerSesion();
+  const esProductoPropio = Boolean(sesion && producto.vendedorId === sesion.id);
+
+  if (esProductoPropio) {
+    botonComprar.textContent = "Tu producto";
+    botonComprar.disabled = true;
+  } else if (producto.cantidad <= 0) {
+    botonComprar.textContent = "Agotado";
+    botonComprar.disabled = true;
+  } else {
+    botonComprar.textContent = "Comprar";
+    botonComprar.disabled = false;
+    botonComprar.addEventListener("click", () => {
+      abrirModalProducto(producto.id, alTerminar);
+    });
+  }
 
   pie.append(stock, botonComprar);
   cuerpo.appendChild(pie);
   tarjeta.append(botonImagen, cuerpo);
 
   return tarjeta;
+}
+
+// Devuelve el foco tras cerrar el modal: origen si sigue en el DOM; si no, el
+// botón "Ver detalles" de la tarjeta (el listado puede haberse re-renderizado);
+// si tampoco existe, el contenedor del listado.
+function enfocarTrasCerrarModal(idProducto, origen) {
+  if (origen && origen.isConnected) {
+    origen.focus();
+    return;
+  }
+
+  const botones = Array.from(document.querySelectorAll(".tarjeta-imagen-boton"));
+  const boton = botones.find((item) => item.dataset.idProducto === idProducto);
+
+  if (boton) {
+    boton.focus();
+    return;
+  }
+
+  const contenedor = document.getElementById("lista-productos");
+
+  if (contenedor) {
+    contenedor.setAttribute("tabindex", "-1");
+    contenedor.focus();
+  }
 }
 
 function abrirModalProducto(idProducto, alTerminar) {
@@ -801,6 +2688,7 @@ function abrirModalProducto(idProducto, alTerminar) {
   producto.vistas = (Number(producto.vistas) || 0) + 1;
   guardarProductos(productos);
 
+  const elementoOrigen = document.activeElement;
   const fondo = document.createElement("div");
   fondo.className = "modal-fondo";
 
@@ -820,6 +2708,24 @@ function abrirModalProducto(idProducto, alTerminar) {
   imagen.className = "modal-imagen";
   imagen.src = producto.imagen;
   imagen.alt = "Imagen de " + producto.nombre;
+
+  const media = document.createElement("div");
+  media.className = "modal-media";
+  media.appendChild(imagen);
+
+  const resumenModal = calcularResumenValoraciones(
+    obtenerValoracionesValidas(),
+    producto.id
+  );
+
+  if (resumenModal.hay) {
+    const distintivo = document.createElement("span");
+    distintivo.className = "modal-media-valoracion";
+
+    if (agregarTextoValoracionAccesible(distintivo, resumenModal)) {
+      media.appendChild(distintivo);
+    }
+  }
 
   const contenido = document.createElement("div");
   contenido.className = "modal-contenido";
@@ -858,14 +2764,130 @@ function abrirModalProducto(idProducto, alTerminar) {
 
   detalles.append(stock, vistas);
 
-  const botonComprar = document.createElement("button");
-  botonComprar.type = "button";
-  botonComprar.className = "boton boton-primario boton-ancho";
-  botonComprar.textContent = producto.cantidad <= 0 ? "Producto agotado" : "Comprar ahora";
-  botonComprar.disabled = producto.cantidad <= 0;
+  const sesion = obtenerSesion();
+  const esProductoPropio = Boolean(sesion && producto.vendedorId === sesion.id);
+  const estaAgotado = producto.cantidad <= 0;
+  const bloqueCompra = document.createElement("div");
+  bloqueCompra.className = "modal-compra";
 
-  contenido.append(categoria, titulo, precio, detalles, botonComprar);
-  modal.append(botonCerrar, imagen, contenido, comentarios);
+  if (esProductoPropio) {
+    const aviso = document.createElement("p");
+    aviso.className = "modal-aviso";
+    aviso.setAttribute("role", "note");
+    aviso.textContent = "Este producto es tuyo; no puedes comprarlo.";
+    bloqueCompra.appendChild(aviso);
+  } else {
+    let entradaCantidad = null;
+
+    if (!estaAgotado) {
+      const campoCantidad = document.createElement("div");
+      campoCantidad.className = "campo modal-cantidad";
+
+      const etiquetaCantidad = document.createElement("label");
+      etiquetaCantidad.htmlFor = "modal-cantidad-producto";
+      etiquetaCantidad.textContent = "Cantidad";
+
+      entradaCantidad = document.createElement("input");
+      entradaCantidad.id = "modal-cantidad-producto";
+      entradaCantidad.name = "cantidad";
+      entradaCantidad.type = "number";
+      entradaCantidad.inputMode = "numeric";
+      entradaCantidad.min = "1";
+      entradaCantidad.max = String(producto.cantidad);
+      entradaCantidad.step = "1";
+      entradaCantidad.value = "1";
+      entradaCantidad.setAttribute("aria-describedby", "modal-cantidad-ayuda");
+
+      const ayudaCantidad = document.createElement("p");
+      ayudaCantidad.id = "modal-cantidad-ayuda";
+      ayudaCantidad.className = "campo-ayuda";
+      ayudaCantidad.textContent = producto.cantidad === 1
+        ? "1 unidad disponible."
+        : "Máximo " + producto.cantidad + " unidades.";
+
+      campoCantidad.append(etiquetaCantidad, entradaCantidad, ayudaCantidad);
+      bloqueCompra.appendChild(campoCantidad);
+    }
+
+    const botonComprar = document.createElement("button");
+    botonComprar.type = "button";
+    botonComprar.className = "boton boton-primario boton-ancho";
+    botonComprar.textContent = estaAgotado ? "Producto agotado" : "Comprar ahora";
+    botonComprar.disabled = estaAgotado;
+
+    const errorCompra = document.createElement("p");
+    errorCompra.className = "mensaje-formulario error modal-error";
+    errorCompra.setAttribute("role", "alert");
+    errorCompra.hidden = true;
+
+    const mostrarErrorCompra = (reason) => {
+      errorCompra.textContent = obtenerMensajeErrorCompra(reason);
+      errorCompra.hidden = false;
+    };
+
+    if (!estaAgotado) {
+      botonComprar.addEventListener("click", () => {
+        if (botonComprar.disabled) {
+          return;
+        }
+
+        errorCompra.hidden = true;
+        errorCompra.textContent = "";
+
+        const validacion = validatePurchaseQuantity(
+          entradaCantidad ? entradaCantidad.value : null,
+          producto.cantidad
+        );
+
+        if (!validacion.ok) {
+          mostrarErrorCompra(validacion.reason);
+
+          if (entradaCantidad) {
+            entradaCantidad.focus();
+          }
+
+          return;
+        }
+
+        botonComprar.disabled = true;
+        botonComprar.textContent = "Comprobando…";
+
+        comprarProducto(producto.id, validacion.value, (resultado) => {
+          if (resultado.ok) {
+            const productoActualizado = obtenerProductos()
+              .find((item) => item && item.id === producto.id);
+            const agotado = !productoActualizado || productoActualizado.cantidad <= 0;
+            const cantidadComprada = resultado.order.product.quantity;
+            const textoCantidad = cantidadComprada === 1
+              ? "1 unidad"
+              : cantidadComprada + " unidades";
+
+            mostrarAviso(
+              "Compra realizada: " + textoCantidad + " de " +
+              resultado.order.product.name + "." +
+              (agotado ? " El producto se ha agotado." : "")
+            );
+            cerrarModal();
+            return;
+          }
+
+          if (resultado.reason === "no_session") {
+            window.location.href = "inicioSesion.html";
+            return;
+          }
+
+          botonComprar.disabled = false;
+          botonComprar.textContent = "Comprar ahora";
+          mostrarErrorCompra(resultado.reason);
+        });
+      });
+    }
+
+    bloqueCompra.append(botonComprar, errorCompra);
+  }
+
+  contenido.append(categoria, titulo, precio, detalles, bloqueCompra);
+  modal.append(botonCerrar, media, contenido, comentarios);
   fondo.appendChild(modal);
 
   function cerrarModal() {
@@ -876,6 +2898,8 @@ function abrirModalProducto(idProducto, alTerminar) {
     if (alTerminar) {
       alTerminar();
     }
+
+    enfocarTrasCerrarModal(producto.id, elementoOrigen);
   }
 
   function alPresionarTecla(evento) {
@@ -890,10 +2914,6 @@ function abrirModalProducto(idProducto, alTerminar) {
     if (evento.target === fondo) {
       cerrarModal();
     }
-  });
-
-  botonComprar.addEventListener("click", () => {
-    comprarProducto(producto.id, cerrarModal);
   });
 
   document.body.appendChild(fondo);
@@ -921,6 +2941,8 @@ function inicializarNavegacion() {
   if (botonSalir) {
     botonSalir.addEventListener("click", cerrarSesion);
   }
+
+  actualizarContadorValoraciones();
 }
 
 protegerPagina();

@@ -83,7 +83,7 @@ function renderCommentsSection(container, productId, onChanged) {
     onChanged: onChanged,
     session: obtenerSesion(),
     product: null,
-    map: []
+    raices: []
   };
 
   container.replaceChildren();
@@ -101,6 +101,11 @@ function renderCommentsSection(container, productId, onChanged) {
   notice.hidden = true;
   notice.setAttribute("role", "status");
   notice.setAttribute("aria-live", "polite");
+
+  const breakdown = document.createElement("ul");
+  breakdown.className = "valoraciones-desglose";
+  breakdown.setAttribute("aria-label", "Desglose de valoraciones por estrellas");
+  breakdown.hidden = true;
 
   const list = createCommentElement("div", "comentarios-lista");
 
@@ -173,7 +178,7 @@ function renderCommentsSection(container, productId, onChanged) {
     submitText: "Publicar comentario"
   });
 
-  container.append(header, notice, rootForm, list);
+  container.append(header, notice, rootForm, breakdown, list);
 
   function showNotice(text) {
     notice.textContent = text;
@@ -185,8 +190,28 @@ function renderCommentsSection(container, productId, onChanged) {
     notice.hidden = true;
   }
 
+  function renderBreakdown(resumen) {
+    const lines = resumen && resumen.hay
+      ? formatearDesgloseValoraciones(resumen.desglose)
+      : null;
+
+    breakdown.replaceChildren();
+
+    if (!lines) {
+      breakdown.hidden = true;
+      return;
+    }
+
+    lines.forEach((line) => {
+      breakdown.appendChild(createCommentElement("li", null, line));
+    });
+    breakdown.hidden = false;
+  }
+
   function showSessionRequired() {
     state.session = null;
+    title.textContent = "Comentarios";
+    renderBreakdown(null);
     rootForm.hidden = true;
     list.hidden = true;
     showNotice("Inicia sesión para ver y escribir comentarios.");
@@ -289,8 +314,40 @@ function renderCommentsSection(container, productId, onChanged) {
     return article;
   }
 
+  // Valoración anónima: sin autor, sin id de comentario y sin acciones ni respuestas.
+  function buildValoracion(valoracion) {
+    const article = createCommentElement("article", "comentario comentario-valoracion");
+    const headerElement = createCommentElement("header", "comentario-cabecera");
+    const stars = createCommentElement("span", "valoracion-estrellas", "★".repeat(valoracion.estrellas) + "☆".repeat(5 - valoracion.estrellas));
+    const label = createCommentElement("span", "valoracion-etiqueta", formatearEtiquetaEstrellas(valoracion.estrellas));
+    const time = document.createElement("time");
+
+    stars.setAttribute("aria-hidden", "true");
+    headerElement.append(
+      createCommentElement("span", "comentario-autor", "Valoración anónima"),
+      stars,
+      label
+    );
+
+    time.className = "comentario-fecha";
+    time.dateTime = valoracion.fecha;
+    time.textContent = getCommentDateFormatter().format(new Date(valoracion.fecha));
+    headerElement.appendChild(time);
+    article.appendChild(headerElement);
+
+    if (valoracion.comentario) {
+      article.appendChild(createCommentElement("p", "comentario-texto", valoracion.comentario));
+    }
+
+    return article;
+  }
+
   function findComment(commentId) {
-    for (const entry of state.map) {
+    for (const entry of state.raices) {
+      if (entry.tipo !== "comentario") {
+        continue;
+      }
+
       if (entry.comment.id === commentId) {
         return {
           comment: entry.comment,
@@ -374,7 +431,7 @@ function renderCommentsSection(container, productId, onChanged) {
 
   function refresh(options) {
     const settings = options || {};
-    const result = getProductComments(productId);
+    const hilo = obtenerHiloProducto(productId);
 
     clearNotice();
     list.replaceChildren();
@@ -386,21 +443,25 @@ function renderCommentsSection(container, productId, onChanged) {
       return;
     }
 
-    if (!result.ok) {
+    if (!hilo.ok) {
       state.product = null;
-      state.map = [];
+      state.raices = [];
+      title.textContent = "Comentarios";
+      renderBreakdown(null);
       rootForm.hidden = true;
       list.hidden = true;
-      showNotice(getCommentErrorMessage(result.reason));
+      showNotice(getCommentErrorMessage(hilo.reason));
       return;
     }
 
-    state.product = result.product;
-    state.map = buildCommentMap(result.comments);
+    state.product = hilo.product;
+    state.raices = hilo.raices;
+    title.textContent = hilo.titulo;
+    renderBreakdown(hilo.resumen);
     rootForm.hidden = false;
     list.hidden = false;
 
-    if (state.map.length === 0) {
+    if (state.raices.length === 0) {
       const empty = createCommentElement("div", "comentarios-vacio");
       empty.appendChild(createCommentElement("p", null, "Todavía no hay comentarios."));
       empty.appendChild(
@@ -408,8 +469,12 @@ function renderCommentsSection(container, productId, onChanged) {
       );
       list.appendChild(empty);
     } else {
-      state.map.forEach((entry) => {
-        list.appendChild(buildRoot(entry));
+      state.raices.forEach((entry) => {
+        list.appendChild(
+          entry.tipo === "valoracion"
+            ? buildValoracion(entry.valoracion)
+            : buildRoot(entry)
+        );
       });
     }
 

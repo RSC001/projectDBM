@@ -182,6 +182,7 @@
 
       boton.addEventListener("click", () => {
         try {
+          localStorage.removeItem("marketplace_valoraciones");
           localStorage.setItem("marketplace_usuarios", JSON.stringify(datos.usuarios));
           localStorage.setItem("marketplace_productos", JSON.stringify(datos.productos));
           localStorage.removeItem("marketplace_sesion");

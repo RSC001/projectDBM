@@ -1,27 +1,48 @@
 # MEMORY.md - Marketplace estudiantil
 
 ## Estado actual
-- v1 funcional: registro/login, publicar producto, buscar/filtrar, comprar hasta agotar y cerrar sesión. Datos en localStorage.
-- Rediseño "tablón del campus" aplicado en inicio, auth, búsqueda, publicación y cargador de datos.
-- Responsive verificado en 1440, 768, 375, 360 y 320 px. Flujo completo probado en Chromium y Brave con `file://`, sin errores de consola.
-- Prueba final en Brave: 3 productos nuevos, login, búsqueda, filtros y compra hasta agotar. Captura móvil en `captura-movil-375.png`.
-- Datos de prueba opcionales: 10 usuarios y 15 productos desde `sembrarDatos.html`.
+- Marketplace estático (HTML/CSS/JS clásico, `file://`, sin dependencias ni build). Incluye registro/login, publicación, búsqueda, compra con cantidad, comentarios, Pedidos y Ventas (spec 002) y valoraciones con estrellas (spec 003).
+- Spec 003 (valoraciones): implementada. Revisión QA con una vuelta de correcciones completada.
+- Prueba manual en Brave reportada por la usuaria sin fallos; lector de pantalla no especificado.
+- `node --test`: 205/205 (74 valoraciones, 49 comentarios, 79 pedidos, 3 seed).
+- Única clave nueva: `marketplace_valoraciones` (sexta clave). Las cinco existentes conservan su formato.
 
 ## Decisiones
-- Paleta: papel `#eef1e6`, superficie `#fffdf6`, tinta `#111c17`, cobalto `#2547e8`, limón `#dcf45f`, coral `#f3654a`.
-- Tipografía: Georgia para titulares y Segoe UI/system para interfaz; sin fuentes ni dependencias externas.
-- Hero de inicio en cobalto con ticket de búsqueda inclinado; tarjetas con borde de tinta, sombra dura y etiquetas de categoría en limón.
-- Auth con panel lateral cobalto; el panel se oculta a ≤860 px. La nav se compacta a ≤400 px.
-- `nav-enlaces-simple` evita la segunda fila en las páginas con un solo enlace de navegación.
-- Se conservaron clases, variables y contratos de datos previos. Nuevas variables: `--limon`, `--coral`, `--fuente-display`, `--fuente-texto`.
-- `docs/constitution.md` fija seis principios: stack mínimo, specs primero, separación lógica/UI, tests con `node --test` sin dependencias, datos ficticios y código en inglés/interfaz y docs en español.
-- Spec `001-comments-section-for-product` redactada: hilo por producto, un nivel de respuestas, edición propia y moderación del vendedor.
-- Plan técnico creado: comentarios anidados en `marketplace_productos`, lógica pura en `app.js`, render en `comments-ui.js` y tests con `node --test`.
-- T1-T6 implementadas: lógica pura y persistencia en `app.js`, UI en `comments-ui.js`, scripts en inicio/búsqueda y estilos en `index.css`; 33 pruebas, todas correctas.
-- Bug corregido en acciones de comentarios: los botones llevaban `data-comment-id` y `closest` devolvía el botón, no el artículo; ahora se usa `closest("article.comentario")`.
+- Paleta "tablón del campus": papel `#eef1e6`, superficie `#fffdf6`, tinta `#111c17`, cobalto `#2547e8`, limón `#dcf45f`, coral `#f3654a`; Georgia para titulares.
+- Pedidos: copia histórica inmutable; estados en español (`Pendiente`, `Entregado`, `Cancelado`). `marketplace_pedidos` guarda marcadores `pending_purchase`/`pending_cancel` para reconciliación.
+- Valoración: sólo comprador de pedido `Entregado` con producto existente; inmutable; sin nombre, correo ni id del comprador en la interfaz (el registro guarda `compradorId`, no se muestra).
+- Corrección revisión spec 003: hilo vacío = título "Comentarios y valoraciones"; al cerrar el modal el foco vuelve a su tarjeta (`enfocarTrasCerrarModal`); los 500 caracteres se validan tras recortar (sólo en `enviarValoracion`).
+- Duplicados por `pedidoId`: se conserva la más antigua (empate: `id` menor). Dos pedidos del mismo producto = dos valoraciones.
+- Envío de valoración: relectura de sesión, pedido, producto y valoraciones antes de escribir; una única escritura; un fallo nunca confirma éxito.
+- Hilo integrado (sólo en `comments-ui.js`): raíces de más reciente a más antiguo; respuestas cronológicas; valoraciones sin acciones.
+- `sembrarDatos.html` borra `marketplace_valoraciones` primero; si falla, no escribe usuarios/productos ni cierra la sesión.
+- Producto eliminado: cascada latente, sin UI de borrado (decisión de la spec).
+
+## Riesgos aceptados
+- Carreras entre pestañas: `localStorage` no tiene compare-and-swap; la relectura reduce la ventana, no la elimina.
+- Cuota llena: se informa `storage_full` y no se confirma; no hay compactación automática.
+- Código de entrega con intentos ilimitados y contraseñas en texto plano: demo local, no producción.
+- Listados, hilo y chat se renderizan completos, sin paginación.
+- Un `marketplace_usuarios` corrupto puede ocultar valoraciones válidas (igual que pedidos).
+
+## Verificación T10 (Brave headless vía CDP, perfil temporal, `file://`)
+- Registro de usuario nuevo e inicio de sesión; sin sesión, `index.html` redirige.
+- Compra de 2+1+1 unidades, entrega por el vendedor (código leído del detalle del comprador), tercero sin acceso.
+- Valoración: sin estrellas (error), 4 estrellas sin comentario, 501 puntos (error), 500 puntos con doble clic (un registro), doble envío por API (`already_rated`).
+- Permisos: sin formulario para vendedor, tercero ni estados Pendiente/Cancelado; producto eliminado simulado sin formulario y sin contador.
+- Media 4,3 (4 valoraciones: 5,3,5,4) en tarjeta y modal; insignia inferior derecha, contraste 17,2:1; producto agotado conserva valoraciones.
+- Hilo: valoración anónima sin acciones, orden descendente, comentario con Responder/Editar/Eliminar; con comentario nuevo y valoraciones mezcladas.
+- Recordatorios: distintivo en listado, aviso en detalle, contador (oculto en 0, texto accesible "N pedidos pendientes de valorar"). Desaparecen al valorar.
+- Cuota simulada: no confirma, conserva formulario, sin registro a medias; tras restaurar, guarda.
+- Corruptos/huérfanos: omitidos sin borrar; JSON roto no impide cargar inicio ni pedidos.
+- Teclado: flechas en radios con anuncio `polite`, Tab dentro del formulario, Enter envía una vez; tras éxito el foco va al resumen.
+- Responsive 320/375/1280: sin scroll horizontal en inicio, modal, pedidos, detalle, búsqueda y publicar; formulario completo a 320 px.
+- `sembrarDatos.html`: sin valoraciones tras cargar; pedidos y mensajes intactos; vistas funcionan; chat funciona tras sembrar.
+- Consola: sin errores en 7 páginas principales ni excepciones durante los flujos.
+- Lector de pantalla: no especificado en la prueba manual de la usuaria; sólo se revisó el DOM (`aria-live`, `role`, `fieldset`/`legend`).
 
 ## Próximos pasos
-- T7: verificar manualmente en navegador con `file://`, incluido responder, editar, eliminar en cascada, persistencia y responsive.
-- No hay pendientes funcionales conocidos fuera de esa verificación. Revisar copys si se pide.
-- Si se añaden páginas, enlazar `index.css` y respetar el sistema visual.
-- Evitar volver a gradientes índigo/morado, sombras suaves genéricas o tipografías externas.
+- Opcionales pendientes del reviewer: test de `enviarValoracion` con espacios alrededor en 500/501; corregir comentario de `app.js` (`enfocarTrasCerrarModal`) que dice "botón Ver detalles" cuando el selector busca `.tarjeta-imagen-boton`.
+- T10 sin marcar en `tasks.md` (líneas 128–130, 132–133): no confirmadas por la usuaria.
+- Spec 001: T7 sigue sin marcar por no formar parte de esta spec.
+- Cualquier cambio nuevo debe respetar las seis claves y `file://`.

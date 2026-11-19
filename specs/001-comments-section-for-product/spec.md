@@ -50,6 +50,7 @@ El objetivo es mejorar la confianza y reducir las dudas sin respuesta, mantenien
 - El sistema debe mostrar los comentarios principales del más antiguo al más reciente.
 - El sistema debe mostrar las respuestas de cada comentario principal del más antiguo al más reciente.
 - Cuando se publica un comentario o una respuesta, debe aparecer al final de su nivel.
+- Excepción registrada por la spec 003 (hilo integrado con valoraciones): los comentarios principales y las valoraciones se muestran del más reciente al más antiguo, con empate de fecha resuelto por `id` ascendente como texto; en ese hilo, un comentario principal publicado aparece al inicio de las raíces. Las respuestas de cada comentario principal siguen del más antiguo al más reciente, sin invertirlas.
 - El sistema debe mostrar todos los comentarios y respuestas del producto sin paginación.
 - Cuando un producto no tiene comentarios, el sistema debe mostrar un estado vacío que invite a escribir el primero y mantener disponible el formulario.
 

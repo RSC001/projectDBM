@@ -90,6 +90,19 @@ a:hover {
   display: none !important;
 }
 
+.solo-lector {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 :focus-visible {
   outline: 3px solid var(--coral);
   outline-offset: 3px;
@@ -157,6 +170,7 @@ a:hover {
   align-items: center;
   flex-wrap: wrap;
   gap: 4px;
+  max-width: 100%;
 }
 
 .nav-enlace {
@@ -167,6 +181,7 @@ a:hover {
   font-size: 0.9rem;
   font-weight: 600;
   text-decoration: none;
+  white-space: nowrap;
   transition: color 0.16s ease, background 0.16s ease, border-color 0.16s ease;
 }
 
@@ -182,6 +197,25 @@ a:hover {
   background: var(--limon);
   border-color: var(--borde);
   box-shadow: 2px 2px 0 var(--borde);
+}
+
+.nav-contador-valoraciones {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: 1.35rem;
+  min-height: 1.35rem;
+  margin-left: 6px;
+  padding: 0 5px;
+  color: var(--superficie);
+  background: var(--coral);
+  border: 1.5px solid var(--borde);
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  line-height: 1;
+  vertical-align: middle;
 }
 
 .nav-usuario {
@@ -547,6 +581,21 @@ a:hover {
   white-space: nowrap;
 }
 
+.tarjeta-valoracion {
+  align-self: flex-start;
+  max-width: 100%;
+  margin: 0;
+  padding: 4px 8px;
+  color: var(--texto);
+  background: var(--superficie-alterna);
+  border: 1.5px solid var(--borde);
+  border-radius: 2px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
 .tarjeta-pie {
   display: flex;
   align-items: center;
@@ -656,6 +705,30 @@ a:hover {
   border-right: 2px solid var(--borde);
 }
 
+.modal-media {
+  position: relative;
+  min-width: 0;
+  background: #dfe4d7;
+}
+
+.modal-media-valoracion {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: inline-block;
+  max-width: calc(100% - 24px);
+  padding: 6px 10px;
+  color: var(--texto);
+  background: var(--superficie);
+  border: 2px solid var(--borde);
+  border-radius: var(--radio-pequeno);
+  box-shadow: 2px 2px 0 var(--borde);
+  font-size: 0.82rem;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
 .modal-contenido {
   display: flex;
   flex-direction: column;
@@ -724,6 +797,40 @@ a:hover {
   color: var(--error);
   background: var(--error-suave);
   border-color: var(--error);
+}
+
+.modal-compra {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.modal-cantidad {
+  margin-bottom: 0;
+}
+
+.modal-cantidad input {
+  width: 110px;
+}
+
+.modal-aviso {
+  margin: 0;
+  padding: 12px 14px;
+  color: var(--texto);
+  background: var(--limon);
+  border: 2px solid var(--borde);
+  border-radius: var(--radio-pequeno);
+  box-shadow: 2px 2px 0 var(--borde);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.modal-error {
+  margin: 0;
+}
+
+.modal-error[hidden] {
+  display: none;
 }
 
 @keyframes fundido {
@@ -936,6 +1043,7 @@ a:hover {
   .nav-enlaces {
     width: 100%;
     justify-content: space-between;
+    gap: 4px;
     padding-top: 8px;
     border-top: 1px solid var(--borde-suave);
   }
@@ -1339,6 +1447,30 @@ a:hover {
 
 .comentario-respuesta .comentario-texto {
   font-size: 0.9rem;
+}
+
+.valoraciones-desglose {
+  display: grid;
+  gap: 4px;
+  margin: 22px 0 0;
+  padding: 10px 14px;
+  list-style: none;
+  background: var(--superficie-alterna);
+  border: 2px solid var(--borde);
+  border-radius: var(--radio-pequeno);
+  font-size: 0.85rem;
+}
+
+.valoracion-estrellas {
+  color: var(--primario-oscuro);
+  font-size: 0.95rem;
+  letter-spacing: 0.08em;
+}
+
+.valoracion-etiqueta {
+  color: var(--texto);
+  font-size: 0.8rem;
+  font-weight: 700;
 }
 
 @media (max-width: 640px) {

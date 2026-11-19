@@ -661,3 +661,584 @@ test("comment operations do not create new storage keys", () => {
   assert.equal(result.ok, true);
   assert.equal(keys.join(","), "marketplace_productos,marketplace_sesion");
 });
+
+// ---------------------------------------------------------------------------
+// T9: hilo integrado (comentarios + valoraciones)
+// ---------------------------------------------------------------------------
+
+const usuariosHilo = [
+  { id: "u1", nombre: "Ana", correo: "ana@example.com" },
+  { id: "u2", nombre: "Eva", correo: "eva@example.com" },
+  { id: "s1", nombre: "Luis", correo: "luis@example.com" }
+];
+
+function productoHilo(overrides = {}) {
+  return createProduct(Object.assign({
+    id: "p1",
+    nombre: "Libro de cálculo",
+    categoria: "Libros",
+    precio: 10,
+    imagen: "data:image/jpeg;base64,AAA",
+    cantidad: 5,
+    vendedorId: "s1",
+    vendedorNombre: "Luis"
+  }, overrides));
+}
+
+function pedidoEntregadoHilo(overrides = {}) {
+  return Object.assign(
+    app.createOrder({
+      id: "o1",
+      buyerId: "u1",
+      buyerName: "Ana",
+      sellerId: "s1",
+      sellerName: "Luis",
+      product: app.createProductSnapshot(productoHilo(), 1),
+      code: "00042",
+      createdAt: "2026-01-01T08:00:00.000Z"
+    }),
+    { status: "Entregado", deliveredAt: "2026-01-02T08:00:00.000Z" },
+    overrides
+  );
+}
+
+function valoracionHilo(overrides = {}) {
+  return Object.assign({
+    id: "v1",
+    pedidoId: "o1",
+    productoId: "p1",
+    compradorId: "u1",
+    estrellas: 4,
+    comentario: null,
+    fecha: "2026-01-03T10:00:00.000Z"
+  }, overrides);
+}
+
+function sembrarHilo(ctx, options = {}) {
+  const sesion = options.sesion === undefined
+    ? { id: "u1", correo: "ana@example.com", nombre: "Ana" }
+    : options.sesion;
+
+  ctx.localStorage.failWrites = false;
+  ctx.localStorage.clear();
+
+  if (sesion) {
+    ctx.localStorage.setItem("marketplace_sesion", JSON.stringify(sesion));
+  }
+
+  ctx.localStorage.setItem("marketplace_usuarios", JSON.stringify(usuariosHilo));
+  ctx.localStorage.setItem(
+    "marketplace_productos",
+    JSON.stringify(options.productos || [productoHilo({ comments: options.comments || [] })])
+  );
+  ctx.localStorage.setItem(
+    "marketplace_pedidos",
+    JSON.stringify(options.pedidos || [pedidoEntregadoHilo()])
+  );
+
+  if (options.valoraciones !== undefined) {
+    ctx.localStorage.setItem("marketplace_valoraciones", JSON.stringify(options.valoraciones));
+  }
+}
+
+function identificadoresHilo(raices) {
+  return raices.map((entrada) => (
+    entrada.tipo === "comentario" ? entrada.comment.id : entrada.valoracion.id
+  )).join(",");
+}
+
+test("obtenerTituloHilo names the thread by its content", () => {
+  assert.equal(app.obtenerTituloHilo(0, 0), "Comentarios y valoraciones");
+  assert.equal(app.obtenerTituloHilo(3, 0), "Comentarios");
+  assert.equal(app.obtenerTituloHilo(0, 2), "Valoraciones");
+  assert.equal(app.obtenerTituloHilo(1, 2), "Comentarios y valoraciones");
+  assert.equal(app.obtenerTituloHilo(undefined, NaN), "Comentarios y valoraciones");
+});
+
+test("enfocarTrasCerrarModal returns focus to the card detail button or the list", () => {
+  const llamadas = [];
+  const botonP1 = new NodoFalso("button");
+  botonP1.dataset.idProducto = "p1";
+  botonP1.focus = () => llamadas.push("p1");
+  const botonP2 = new NodoFalso("button");
+  botonP2.dataset.idProducto = "p2";
+  botonP2.focus = () => llamadas.push("p2");
+  const lista = new NodoFalso("div");
+  lista.focus = () => llamadas.push("lista");
+
+  const ctx = loadApp();
+  ctx.document = {
+    querySelectorAll(selector) {
+      return selector === ".tarjeta-imagen-boton" ? [botonP2, botonP1] : [];
+    },
+    getElementById(id) {
+      return id === "lista-productos" ? lista : null;
+    }
+  };
+
+  ctx.enfocarTrasCerrarModal("p1", null);
+  ctx.enfocarTrasCerrarModal("no-existe", null);
+
+  assert.deepEqual(llamadas, ["p1", "lista"]);
+  assert.equal(lista.getAttribute("tabindex"), "-1");
+});
+
+test("construirHiloProducto sorts roots from newest to oldest and mixes ratings", () => {
+  const raices = app.construirHiloProducto(
+    [
+      createUserComment({ id: "c-antigua", createdAt: "2026-01-01T10:00:00.000Z" }),
+      createUserComment({ id: "c-nueva", createdAt: "2026-01-04T10:00:00.000Z" })
+    ],
+    [
+      valoracionHilo({ id: "v-media", pedidoId: "o2", fecha: "2026-01-02T10:00:00.000Z" }),
+      valoracionHilo({ id: "v-nueva", pedidoId: "o3", fecha: "2026-01-05T10:00:00.000Z" })
+    ],
+    "p1"
+  );
+
+  assert.equal(identificadoresHilo(raices), "v-nueva,c-nueva,v-media,c-antigua");
+});
+
+test("construirHiloProducto breaks date ties by id ascending as text", () => {
+  const sameDate = "2026-01-02T10:00:00.000Z";
+  const raices = app.construirHiloProducto(
+    [
+      createUserComment({ id: "m", createdAt: sameDate }),
+      createUserComment({ id: "9", createdAt: sameDate }),
+      createUserComment({ id: "10", createdAt: sameDate })
+    ],
+    [valoracionHilo({ id: "a", pedidoId: "o2", fecha: sameDate })],
+    "p1"
+  );
+
+  assert.equal(identificadoresHilo(raices), "10,9,a,m");
+});
+
+test("construirHiloProducto keeps replies oldest first without inverting them", () => {
+  const raices = app.construirHiloProducto(
+    [
+      createUserComment({ id: "r", createdAt: "2026-01-01T10:00:00.000Z" }),
+      createUserComment({ id: "r-tarde", parentId: "r", createdAt: "2026-01-01T11:30:00.000Z" }),
+      createUserComment({ id: "r-pronto", parentId: "r", createdAt: "2026-01-01T11:15:00.000Z" }),
+      createUserComment({ id: "r2", createdAt: "2026-01-02T10:00:00.000Z" })
+    ],
+    [],
+    "p1"
+  );
+
+  assert.equal(identificadoresHilo(raices), "r2,r");
+  assert.equal(raices[1].replies.map((reply) => reply.id).join(","), "r-pronto,r-tarde");
+  assert.equal(raices[0].replies.length, 0);
+});
+
+test("construirHiloProducto never nests ratings and ignores other products", () => {
+  const raices = app.construirHiloProducto(
+    [createUserComment({ id: "c1" })],
+    [
+      valoracionHilo({ id: "v-p1" }),
+      valoracionHilo({ id: "v-otro", pedidoId: "o9", productoId: "p2" })
+    ],
+    "p1"
+  );
+
+  assert.equal(identificadoresHilo(raices), "v-p1,c1");
+
+  const valoracionEntrada = raices.find((entrada) => entrada.tipo === "valoracion");
+
+  assert.equal(Object.prototype.hasOwnProperty.call(valoracionEntrada, "replies"), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(valoracionEntrada, "comment"), false);
+});
+
+test("construirHiloProducto keeps only the oldest rating per order", () => {
+  const raices = app.construirHiloProducto(
+    [],
+    [
+      valoracionHilo({ id: "v-tarde", fecha: "2026-01-04T10:00:00.000Z" }),
+      valoracionHilo({ id: "v-pronto", fecha: "2026-01-03T10:00:00.000Z" })
+    ],
+    "p1"
+  );
+
+  assert.equal(identificadoresHilo(raices), "v-pronto");
+});
+
+test("construirHiloProducto ignores invalid comments and orphan replies", () => {
+  const raices = app.construirHiloProducto(
+    [
+      createUserComment({ id: "valido" }),
+      createUserComment({ id: "huerfano", parentId: "no-existe" }),
+      createUserComment({ id: "vacio", text: "   " })
+    ],
+    [],
+    "p1"
+  );
+
+  assert.equal(identificadoresHilo(raices), "valido");
+});
+
+test("obtenerHiloProducto integrates valid ratings and comments in one thread", () => {
+  sembrarHilo(app, {
+    comments: [
+      createUserComment({ id: "c-antigua", createdAt: "2026-01-01T09:00:00.000Z" }),
+      createUserComment({ id: "c-nueva", createdAt: "2026-01-04T09:00:00.000Z" }),
+      createUserComment({
+        id: "r1",
+        parentId: "c-antigua",
+        createdAt: "2026-01-01T10:00:00.000Z"
+      })
+    ],
+    valoraciones: [
+      valoracionHilo({ id: "v1", fecha: "2026-01-03T09:00:00.000Z" }),
+      valoracionHilo({ id: "v-huerfana", pedidoId: "o-inexistente", estrellas: 5 })
+    ]
+  });
+
+  const hilo = app.obtenerHiloProducto("p1");
+
+  assert.equal(hilo.ok, true);
+  assert.equal(hilo.product.id, "p1");
+  assert.equal(hilo.titulo, "Comentarios y valoraciones");
+  assert.equal(identificadoresHilo(hilo.raices), "c-nueva,v1,c-antigua");
+  assert.equal(hilo.raices[2].replies.map((reply) => reply.id).join(","), "r1");
+  assert.equal(hilo.resumen.hay, true);
+  assert.equal(hilo.resumen.recuento, 1);
+  assert.equal(hilo.resumen.desglose[4], 1);
+  assert.equal(hilo.resumen.desglose[5], 0);
+});
+
+test("obtenerHiloProducto titles the thread Valoraciones when only ratings exist", () => {
+  sembrarHilo(app, {
+    comments: [],
+    valoraciones: [valoracionHilo({ id: "v1" })]
+  });
+
+  const hilo = app.obtenerHiloProducto("p1");
+
+  assert.equal(hilo.ok, true);
+  assert.equal(hilo.titulo, "Valoraciones");
+  assert.equal(identificadoresHilo(hilo.raices), "v1");
+});
+
+test("obtenerHiloProducto keeps the Comentarios title without valid ratings", () => {
+  sembrarHilo(app, {
+    comments: [createUserComment({ id: "c1" })],
+    valoraciones: [valoracionHilo({ id: "v-huerfana", pedidoId: "o-inexistente" })]
+  });
+
+  const hilo = app.obtenerHiloProducto("p1");
+
+  assert.equal(hilo.titulo, "Comentarios");
+  assert.equal(hilo.resumen.hay, false);
+  assert.equal(identificadoresHilo(hilo.raices), "c1");
+});
+
+test("obtenerHiloProducto reports missing products", () => {
+  sembrarHilo(app, { comments: [] });
+
+  const hilo = app.obtenerHiloProducto("no-existe");
+
+  assert.equal(hilo.ok, false);
+  assert.equal(hilo.reason, "product_not_found");
+});
+
+// Render real de comments-ui.js sobre un DOM mínimo simulado.
+
+const commentsUiSource = fs.readFileSync(path.join(__dirname, "..", "comments-ui.js"), "utf8");
+
+class NodoFalso {
+  constructor(tag) {
+    this.tagName = String(tag).toUpperCase();
+    this.children = [];
+    this.attributes = {};
+    this.dataset = {};
+    this.className = "";
+    this.hidden = false;
+    this.parentNode = null;
+    this.ownText = "";
+    this.tabIndex = 0;
+  }
+
+  get classList() {
+    const self = this;
+
+    return {
+      add(...names) {
+        const set = new Set(self.className.split(/\s+/).filter(Boolean));
+        names.forEach((name) => set.add(name));
+        self.className = Array.from(set).join(" ");
+      },
+      remove(...names) {
+        self.className = self.className.split(/\s+/)
+          .filter((name) => name && !names.includes(name))
+          .join(" ");
+      },
+      toggle() {},
+      contains(name) {
+        return self.className.split(/\s+/).includes(name);
+      }
+    };
+  }
+
+  get textContent() {
+    return this.children.length
+      ? this.children.map((child) => child.textContent).join("")
+      : this.ownText;
+  }
+
+  set textContent(value) {
+    this.children.forEach((child) => {
+      child.parentNode = null;
+    });
+    this.children = [];
+    this.ownText = String(value);
+  }
+
+  appendChild(child) {
+    if (child.parentNode) {
+      child.remove();
+    }
+
+    child.parentNode = this;
+    this.children.push(child);
+    return child;
+  }
+
+  append(...items) {
+    items.forEach((item) => this.appendChild(item));
+  }
+
+  replaceChildren(...items) {
+    this.children.forEach((child) => {
+      child.parentNode = null;
+    });
+    this.children = [];
+    this.append(...items);
+  }
+
+  remove() {
+    if (this.parentNode) {
+      this.parentNode.children = this.parentNode.children.filter((child) => child !== this);
+      this.parentNode = null;
+    }
+  }
+
+  before(node) {
+    const parent = this.parentNode;
+    parent.children.splice(parent.children.indexOf(this), 0, node);
+    node.parentNode = parent;
+  }
+
+  after(node) {
+    const parent = this.parentNode;
+    parent.children.splice(parent.children.indexOf(this) + 1, 0, node);
+    node.parentNode = parent;
+  }
+
+  setAttribute(name, value) {
+    this.attributes[name] = String(value);
+  }
+
+  getAttribute(name) {
+    return Object.prototype.hasOwnProperty.call(this.attributes, name)
+      ? this.attributes[name]
+      : null;
+  }
+
+  addEventListener() {}
+
+  focus() {}
+
+  querySelector() {
+    return null;
+  }
+
+  querySelectorAll() {
+    return [];
+  }
+}
+
+function crearDocumentoFalso() {
+  return {
+    documentElement: { dataset: { pagina: "tests" } },
+    body: { classList: { add() {}, remove() {} } },
+    addEventListener() {},
+    removeEventListener() {},
+    getElementById() {
+      return null;
+    },
+    createElement(tag) {
+      return new NodoFalso(tag);
+    }
+  };
+}
+
+function cargarInterfazHilo(options) {
+  const ctx = loadApp();
+
+  sembrarHilo(ctx, options);
+  vm.runInContext(commentsUiSource, ctx, { filename: "comments-ui.js" });
+  ctx.document = crearDocumentoFalso();
+
+  const contenedor = new NodoFalso("section");
+  ctx.renderCommentsSection(contenedor, "p1", null);
+
+  return contenedor;
+}
+
+function recorrerNodos(nodo, visitar) {
+  visitar(nodo);
+  nodo.children.forEach((hijo) => recorrerNodos(hijo, visitar));
+}
+
+function nodosCon(nodo, predicado) {
+  const encontrados = [];
+  recorrerNodos(nodo, (actual) => {
+    if (predicado(actual)) {
+      encontrados.push(actual);
+    }
+  });
+  return encontrados;
+}
+
+function hijoConClase(nodo, clase) {
+  return nodo.children.find((hijo) => hijo.classList.contains(clase)) || null;
+}
+
+function accionesDe(articulo) {
+  const acciones = hijoConClase(articulo, "comentario-acciones");
+
+  return acciones
+    ? acciones.children.filter((nodo) => nodo.tagName === "BUTTON").map((boton) => boton.textContent)
+    : [];
+}
+
+function listaDelHilo(contenedor) {
+  return hijoConClase(contenedor, "comentarios-lista");
+}
+
+function articulosRaiz(contenedor) {
+  return listaDelHilo(contenedor).children.filter((hijo) => hijo.tagName === "ARTICLE");
+}
+
+test("comments UI titles the thread and places the breakdown right before the list", () => {
+  const contenedor = cargarInterfazHilo({
+    comments: [createUserComment({ id: "c1", authorId: "u1", authorName: "Ana" })],
+    valoraciones: [valoracionHilo({ id: "v1", estrellas: 4, comentario: "Muy buena" })]
+  });
+  const titulo = nodosCon(contenedor, (nodo) => nodo.tagName === "H3")[0];
+  const desglose = hijoConClase(contenedor, "valoraciones-desglose");
+  const lista = listaDelHilo(contenedor);
+
+  assert.equal(titulo.textContent, "Comentarios y valoraciones");
+  assert.equal(desglose.hidden, false);
+  assert.equal(
+    contenedor.children[contenedor.children.indexOf(desglose) + 1],
+    lista
+  );
+  assert.equal(desglose.children.map((linea) => linea.textContent).join("|"), [
+    "5 estrellas: 0 valoraciones",
+    "4 estrellas: 1 valoración",
+    "3 estrellas: 0 valoraciones",
+    "2 estrellas: 0 valoraciones",
+    "1 estrella: 0 valoraciones"
+  ].join("|"));
+});
+
+test("comments UI shows Valoraciones alone and hides the breakdown without ratings", () => {
+  const soloValoraciones = cargarInterfazHilo({
+    comments: [],
+    valoraciones: [valoracionHilo({ id: "v1" })]
+  });
+  const tituloSolo = nodosCon(soloValoraciones, (nodo) => nodo.tagName === "H3")[0];
+
+  assert.equal(tituloSolo.textContent, "Valoraciones");
+
+  const sinValoraciones = cargarInterfazHilo({
+    comments: [createUserComment({ id: "c1" })]
+  });
+  const tituloComentarios = nodosCon(sinValoraciones, (nodo) => nodo.tagName === "H3")[0];
+  const desglose = hijoConClase(sinValoraciones, "valoraciones-desglose");
+
+  assert.equal(tituloComentarios.textContent, "Comentarios");
+  assert.equal(desglose.hidden, true);
+});
+
+test("comments UI renders the mixed thread in order with actions only on comments", () => {
+  const contenedor = cargarInterfazHilo({
+    comments: [
+      createUserComment({
+        id: "c-ana",
+        authorId: "u1",
+        authorName: "Ana",
+        text: "Pregunta de Ana",
+        createdAt: "2026-01-01T09:00:00.000Z"
+      }),
+      createUserComment({
+        id: "c-vendedor",
+        authorId: "s1",
+        authorName: "Luis",
+        text: "Respuesta general del vendedor",
+        createdAt: "2026-01-05T09:00:00.000Z"
+      }),
+      createUserComment({
+        id: "r-vendedor",
+        parentId: "c-ana",
+        authorId: "s1",
+        authorName: "Luis",
+        text: "Respuesta del vendedor",
+        createdAt: "2026-01-01T10:00:00.000Z"
+      }),
+      createUserComment({
+        id: "r-ana",
+        parentId: "c-ana",
+        authorId: "u1",
+        authorName: "Ana",
+        text: "Réplica de Ana",
+        createdAt: "2026-01-01T11:00:00.000Z"
+      })
+    ],
+    valoraciones: [valoracionHilo({ id: "v1", estrellas: 4, comentario: "Muy buena" })]
+  });
+  const raices = articulosRaiz(contenedor);
+
+  assert.equal(
+    raices.map((articulo) => articulo.dataset.commentId || "valoracion").join(","),
+    "c-vendedor,valoracion,c-ana"
+  );
+
+  const [vendedor, valoracion, ana] = raices;
+
+  assert.equal(accionesDe(vendedor).join(","), "Responder");
+  assert.equal(
+    nodosCon(vendedor, (nodo) => nodo.className === "etiqueta-vendedor").length,
+    1
+  );
+  assert.equal(accionesDe(ana).join(","), "Responder,Editar,Eliminar");
+
+  const respuestas = nodosCon(ana, (nodo) => nodo.className === "comentario-respuestas")[0];
+  const textosRespuestas = respuestas.children.map((articulo) => articulo.textContent);
+
+  assert.match(textosRespuestas[0], /Respuesta del vendedor/);
+  assert.match(textosRespuestas[1], /Réplica de Ana/);
+  assert.equal(accionesDe(respuestas.children[0]).length, 0);
+  assert.equal(accionesDe(respuestas.children[1]).join(","), "Editar,Eliminar");
+
+  assert.equal(valoracion.dataset.commentId, undefined);
+  assert.equal(accionesDe(valoracion).length, 0);
+  assert.equal(
+    nodosCon(valoracion, (nodo) => nodo.tagName === "BUTTON" || nodo.className === "comentario-respuestas").length,
+    0
+  );
+  assert.match(valoracion.textContent, /Valoración anónima/);
+  assert.match(valoracion.textContent, /4 de 5 estrellas/);
+  assert.match(valoracion.textContent, /Muy buena/);
+  assert.doesNotMatch(valoracion.textContent, /Ana|Eva|Luis/);
+});
+
+test("comments UI shows the empty state when there are neither comments nor ratings", () => {
+  const contenedor = cargarInterfazHilo({ comments: [] });
+  const desglose = hijoConClase(contenedor, "valoraciones-desglose");
+
+  assert.equal(desglose.hidden, true);
+  assert.match(listaDelHilo(contenedor).textContent, /Todavía no hay comentarios\./);
+});
