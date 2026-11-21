@@ -44,6 +44,7 @@ const ORDER_RATING_ERRORS = {
   forbidden: "Sólo el comprador de este pedido puede valorarlo.",
   invalid_state: "Este pedido ya no se puede valorar.",
   product_not_found: "No se puede valorar porque el producto ya no está disponible.",
+  seller_not_found: "No se puede valorar porque el producto ya no está disponible.",
   already_rated: "Este pedido ya tiene una valoración.",
   invalid_stars: "Selecciona una calificación de 1 a 5 estrellas.",
   invalid_comment: "El comentario no puede superar los 500 caracteres.",
@@ -986,7 +987,8 @@ function openOrderDetail(orderId, session, opener) {
       order,
       producto,
       session,
-      valoracionesValidas
+      valoracionesValidas,
+      leerUsuariosLegibles()
     );
 
     const section = document.createElement("section");
@@ -1013,7 +1015,8 @@ function openOrderDetail(orderId, session, opener) {
       return section;
     }
 
-    if (estado === "producto_eliminado") {
+    // El vendedor inexistente muestra el mismo aviso que el producto eliminado (spec 004).
+    if (estado === "producto_eliminado" || estado === "vendedor_inexistente") {
       section.appendChild(createRatingNotice(
         "No se puede valorar porque el producto ya no está disponible."
       ));

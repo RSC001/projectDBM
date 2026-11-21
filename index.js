@@ -27,7 +27,7 @@ function mostrarProductos() {
     return;
   }
 
-  const productos = obtenerProductos()
+  const productos = obtenerProductosVisibles()
     .slice()
     .sort((a, b) => {
       const diferenciaVistas = (Number(b.vistas) || 0) - (Number(a.vistas) || 0);
@@ -48,7 +48,9 @@ function mostrarProductos() {
 
   estadoVacio.hidden = true;
 
+  const contexto = obtenerContextoVendedores();
+
   productos.forEach((producto) => {
-    contenedor.appendChild(crearTarjetaProducto(producto, mostrarProductos));
+    contenedor.appendChild(crearTarjetaProducto(producto, mostrarProductos, contexto));
   });
 }

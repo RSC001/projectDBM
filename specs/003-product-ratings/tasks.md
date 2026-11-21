@@ -3,6 +3,8 @@
 Orden de ejecución: T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 → T9 → T10.
 T1 es obligatoria y previa a crear o usar `marketplace_valoraciones`. T10 es sólo verificación y memoria; no mezcla implementación nueva.
 
+> Nota (spec 004, T3 parte B): la elegibilidad de RF-1 incluye ahora el vendedor. Un pedido Entregado cuyo vendedor ya no existe (con `marketplace_usuarios` legible) se rechaza con `seller_not_found`; con usuarios ilegibles no se bloquea. Ver enmienda en `spec.md`, RF-1.
+
 ## T1. Enmienda documental previa
 
 - [x] En `docs/constitution.md`, punto 5, autorizar `marketplace_valoraciones` como única excepción nueva y sexta clave; mantener la prohibición de cualquier otra clave y el formato de las cinco existentes.

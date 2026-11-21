@@ -43,7 +43,9 @@ Marketplace estudiantil estático construido solo con HTML, CSS y JavaScript cl�
 - Sólo el comprador de un pedido `Entregado` con producto existente puede valorar; las valoraciones son inmutables, anónimas en la interfaz (sin nombre, correo ni identificador del comprador) y no se editan ni eliminan.
 - La sesión guarda `{id, correo, nombre}`. Las contraseñas se guardan en texto plano en `marketplace_usuarios`; es una demo local, no autenticación segura para producción.
 - Forma de producto: `id, nombre, categoria, precio, imagen (data URL), cantidad, vistas, vendedorId, vendedorNombre, fecha`.
-- Abrir el modal de producto incrementa `vistas`; el inicio muestra todos los productos ordenados por vistas descendentes.
+- Abrir el modal de producto incrementa `vistas`; el inicio y la búsqueda muestran solo los productos cuyo vendedor existe en `marketplace_usuarios` (en inicio, ordenados por vistas descendentes), salvo que `marketplace_usuarios` no sea legible, en cuyo caso no se oculta ningún producto.
+- Los productos con vendedor inexistente (con `marketplace_usuarios` legible) quedan ocultos en inicio, búsqueda, detalle y comentarios sin borrarse de `marketplace_productos`; sus comentarios no se muestran ni se escriben (`seller_not_found`), y un pedido `Entregado` cuyo vendedor no existe tampoco es valorable (`seller_not_found`).
+- Cada producto muestra el nombre del vendedor (`vendedorNombre` con fallback al usuario en `marketplace_usuarios`) y la evaluación del vendedor (media de las medias exactas de sus productos valorados, calculada al cargar y sin guardarse en `localStorage`; si `marketplace_usuarios` no es legible, no se muestran nombre ni evaluación).
 - Comprar desde el modal descuenta la cantidad elegida y crea un pedido Pendiente con código de entrega. No hay carrito ni proceso de pago.
 - Pedidos y Ventas vive en `pedidos.html` con dos pestañas y detalle modal; el chat se cierra al entregar o cancelar el pedido.
 - Las imágenes se redimensionan/comprimen a JPEG con lado máximo de 1000px antes de guardarse; límite de entrada de 10 MB. Cuidado con la cuota de localStorage.

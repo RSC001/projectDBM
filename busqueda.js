@@ -69,7 +69,7 @@ function mostrarResultados() {
   const categoria = filtroCategoria ? filtroCategoria.value : "";
   const rangoPrecio = filtroPrecio ? filtroPrecio.value : "";
 
-  const productos = obtenerProductos()
+  const productos = obtenerProductosVisibles()
     .filter((producto) => {
       return coincideBusqueda(producto, textoBusqueda, categoria, rangoPrecio);
     })
@@ -98,8 +98,10 @@ function mostrarResultados() {
       : productos.length + " productos encontrados";
   }
 
+  const contexto = obtenerContextoVendedores();
+
   productos.forEach((producto) => {
-    contenedor.appendChild(crearTarjetaProducto(producto, mostrarResultados));
+    contenedor.appendChild(crearTarjetaProducto(producto, mostrarResultados, contexto));
   });
 }
 

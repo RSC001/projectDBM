@@ -50,7 +50,8 @@ function getCommentErrorMessage(reason) {
     save_failed: "No se pudo guardar el cambio. Inténtalo de nuevo.",
     no_session: "Tu sesión ha caducado. Inicia sesión de nuevo.",
     invalid_comments: "No se pudieron cargar los comentarios.",
-    product_not_found: "Este producto ya no está disponible."
+    product_not_found: "Este producto ya no está disponible.",
+    seller_not_found: "Este producto ya no está disponible."
   };
 
   return messages[reason] || "No se pudo completar la acción. Inténtalo de nuevo.";

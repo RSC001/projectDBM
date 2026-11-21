@@ -147,6 +147,7 @@ Estados de la valoración (conceptuales, no almacenados como campo independiente
 - El sistema debe permitir valorar únicamente al **comprador** del pedido.
 - El sistema debe permitir valorar únicamente pedidos en estado **Entregado**.
 - El sistema debe permitir valorar únicamente si el producto asociado al pedido **sigue existiendo** en el catálogo en el momento de mostrar el formulario y en el momento de guardar.
+- **Enmienda (spec 004, contradicción A):** tampoco es valorable un pedido Entregado cuyo producto existe pero cuyo vendedor ya no existe en `marketplace_usuarios`, con motivo `seller_not_found`. Solo se aplica si `marketplace_usuarios` es legible; con usuarios ilegibles no se bloquea por vendedor (spec 004, D-10). En el detalle del pedido se muestra el mismo aviso que para producto eliminado; la lista de Pedidos no cambia.
 - El sistema no debe permitir valorar pedidos en estado **Pendiente** o **Cancelado**, aunque el comprador abra el detalle o fuerce la acción.
 - El sistema no debe permitir que el vendedor valore su propio producto ni que valore en un pedido en el que no es comprador.
 - El sistema no debe permitir que un tercero valore un pedido ajeno, aunque conozca su identificador.

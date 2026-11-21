@@ -81,6 +81,91 @@ function guardarProductos(productos) {
   return guardar(CLAVES.productos, productos);
 }
 
+// Visibilidad de productos (spec 004, D-9). Solo lectura: no escribe.
+let avisoUsuariosIlegiblesEmitido = false;
+
+// Devuelve { legibles, usuarios }. legibles es true solo si
+// marketplace_usuarios existe, es JSON válido y es un array.
+function leerUsuariosLegibles() {
+  let valor = null;
+
+  try {
+    valor = JSON.parse(localStorage.getItem(CLAVES.usuarios));
+  } catch (error) {
+    valor = null;
+  }
+
+  if (Array.isArray(valor)) {
+    return {
+      legibles: true,
+      usuarios: valor.filter((usuario) => usuario && typeof usuario === "object")
+    };
+  }
+
+  if (!avisoUsuariosIlegiblesEmitido) {
+    avisoUsuariosIlegiblesEmitido = true;
+    console.warn("Marketplace: no se pueden leer los usuarios; los productos se muestran sin nombre de vendedor ni evaluación.");
+  }
+
+  return { legibles: false, usuarios: [] };
+}
+
+function buscarUsuarioVendedor(usuarios, vendedorId) {
+  if (!isNonEmptyString(vendedorId) || !Array.isArray(usuarios)) {
+    return null;
+  }
+
+  return usuarios.find((usuario) => (
+    usuario &&
+    typeof usuario === "object" &&
+    isNonEmptyString(usuario.id) &&
+    usuario.id === vendedorId
+  )) || null;
+}
+
+// Nombre según la spec 004 (SP-7): vendedorNombre válido, si no el nombre
+// actual del usuario, si no null. Con usuarios ilegibles, siempre null.
+function resolverNombreVendedor(producto, lectura) {
+  if (!lectura || !lectura.legibles || !producto || typeof producto !== "object") {
+    return null;
+  }
+
+  if (isNonEmptyString(producto.vendedorNombre)) {
+    return producto.vendedorNombre;
+  }
+
+  const usuario = buscarUsuarioVendedor(lectura.usuarios, producto.vendedorId);
+
+  return usuario && isNonEmptyString(usuario.nombre) ? usuario.nombre : null;
+}
+
+// Con usuarios legibles, un producto es visible si su vendedor existe.
+// Con usuarios ilegibles, todo producto con id es visible (D-9).
+function esProductoVisible(producto, lectura) {
+  if (!producto || typeof producto !== "object" || !isNonEmptyString(producto.id)) {
+    return false;
+  }
+
+  if (!lectura || !lectura.legibles) {
+    return true;
+  }
+
+  return buscarUsuarioVendedor(lectura.usuarios, producto.vendedorId) !== null;
+}
+
+// Devuelve un array nuevo con los visibles, en el mismo orden. No muta la entrada.
+function filtrarProductosVisibles(productos, lectura) {
+  if (!Array.isArray(productos)) {
+    return [];
+  }
+
+  return productos.filter((producto) => esProductoVisible(producto, lectura));
+}
+
+function obtenerProductosVisibles() {
+  return filtrarProductosVisibles(obtenerProductos(), leerUsuariosLegibles());
+}
+
 function protegerPagina() {
   const pagina = document.documentElement.dataset.pagina;
   const paginasProtegidas = ["index", "busqueda", "registroProducto", "pedidos"];
@@ -465,7 +550,17 @@ function resolverValoracionesValidas(valoraciones, pedidos, productos, usuarios)
   return seleccionarValoracionesUnicas(validasGlobalmente);
 }
 
-function puedeValorarPedido(pedido, producto, sesion, valoracionesValidas) {
+// Spec 004, D-10: solo con usuarios legibles se puede afirmar que el vendedor
+// del pedido ya no existe. Con usuarios ilegibles no se bloquea por vendedor.
+function vendedorInexistente(pedido, lectura) {
+  return Boolean(
+    lectura &&
+    lectura.legibles === true &&
+    !buscarUsuarioVendedor(lectura.usuarios, pedido.sellerId)
+  );
+}
+
+function puedeValorarPedido(pedido, producto, sesion, valoracionesValidas, lectura) {
   if (!sesion || !isNonEmptyString(sesion.id)) {
     return { ok: false, reason: "no_session" };
   }
@@ -496,6 +591,10 @@ function puedeValorarPedido(pedido, producto, sesion, valoracionesValidas) {
     return { ok: false, reason: "product_not_found" };
   }
 
+  if (vendedorInexistente(pedido, lectura)) {
+    return { ok: false, reason: "seller_not_found" };
+  }
+
   const yaValorada = (Array.isArray(valoracionesValidas) ? valoracionesValidas : [])
     .some((valoracion) => valoracion && valoracion.pedidoId === pedido.id);
 
@@ -506,7 +605,7 @@ function puedeValorarPedido(pedido, producto, sesion, valoracionesValidas) {
   return { ok: true };
 }
 
-function obtenerEstadoValoracionPedido(pedido, producto, sesion, valoracionesValidas) {
+function obtenerEstadoValoracionPedido(pedido, producto, sesion, valoracionesValidas, lectura) {
   if (!pedido || !isValidStoredOrder(pedido)) {
     return "no_valorable";
   }
@@ -535,6 +634,10 @@ function obtenerEstadoValoracionPedido(pedido, producto, sesion, valoracionesVal
     productoActual.vendedorId !== pedido.sellerId
   ) {
     return "producto_eliminado";
+  }
+
+  if (vendedorInexistente(pedido, lectura)) {
+    return "vendedor_inexistente";
   }
 
   const valorada = (Array.isArray(valoracionesValidas) ? valoracionesValidas : [])
@@ -624,7 +727,7 @@ function validarEnvioValoracion(
   sesion,
   pedidos,
   productos,
-  usuarios,
+  lectura,
   valoracionesCrudas
 ) {
   const pedido = buscarPedidoCrudoPorId(pedidos, pedidoId);
@@ -651,11 +754,15 @@ function validarEnvioValoracion(
     return { ok: false, reason: "product_not_found" };
   }
 
+  if (vendedorInexistente(pedido, lectura)) {
+    return { ok: false, reason: "seller_not_found" };
+  }
+
   const valoracionesValidas = resolverValoracionesValidas(
     valoracionesCrudas,
     pedidos,
     productos,
-    usuarios
+    lectura ? lectura.usuarios : []
   );
 
   if (obtenerValoracionDePedido(pedido.id, valoracionesValidas)) {
@@ -689,7 +796,7 @@ function enviarValoracion(pedidoId, estrellas, comentario, sesion, opciones) {
     activeSession,
     obtenerPedidosCrudos(),
     obtenerProductos(),
-    obtenerUsuarios(),
+    leerUsuariosLegibles(),
     obtenerValoracionesCrudas()
   );
 
@@ -705,14 +812,14 @@ function enviarValoracion(pedidoId, estrellas, comentario, sesion, opciones) {
 
   const pedidosFinales = obtenerPedidosCrudos();
   const productosFinales = obtenerProductos();
-  const usuariosFinales = obtenerUsuarios();
+  const lecturaFinal = leerUsuariosLegibles();
   const crudasFinales = obtenerValoracionesCrudas();
   const segundaValidacion = validarEnvioValoracion(
     pedidoId,
     sesionFinal,
     pedidosFinales,
     productosFinales,
-    usuariosFinales,
+    lecturaFinal,
     crudasFinales
   );
 
@@ -798,6 +905,139 @@ function formatearRecuentoValoraciones(recuento) {
   }
 
   return recuento === 1 ? "1 valoración" : `${recuento} valoraciones`;
+}
+
+// Evaluación del vendedor (spec 004, T2). Solo cálculo: no escribe.
+// `valoraciones` debe ser la lista de obtenerValoracionesValidas().
+// Media aritmética de las medias exactas por producto, sin redondear y sin
+// ponderar. Cada producto cuenta una vez; sin valoraciones válidas no cuenta.
+function calcularEvaluacionVendedor(productos, valoraciones, vendedorId) {
+  const sinEvaluacion = { hay: false, media: null, productosValorados: 0 };
+
+  if (!isNonEmptyString(vendedorId)) {
+    return sinEvaluacion;
+  }
+
+  const vistos = new Set();
+  const medias = [];
+
+  (Array.isArray(productos) ? productos : []).forEach((producto) => {
+    if (!producto || typeof producto !== "object" || !isNonEmptyString(producto.id)) {
+      return;
+    }
+
+    if (producto.vendedorId !== vendedorId || vistos.has(producto.id)) {
+      return;
+    }
+
+    vistos.add(producto.id);
+
+    const resumen = calcularResumenValoraciones(valoraciones, producto.id);
+
+    if (resumen.hay) {
+      medias.push(resumen.media);
+    }
+  });
+
+  if (medias.length === 0) {
+    return sinEvaluacion;
+  }
+
+  const suma = medias.reduce((total, media) => total + media, 0);
+
+  return {
+    hay: true,
+    media: suma / medias.length,
+    productosValorados: medias.length
+  };
+}
+
+// "4,3 de 5 estrellas" o null si no hay evaluación. Redondea solo aquí.
+function formatearEvaluacionVendedor(evaluacion) {
+  if (!evaluacion || evaluacion.hay !== true) {
+    return null;
+  }
+
+  const media = formatearMedia(evaluacion.media);
+
+  return media === null ? null : `${media} de 5 estrellas`;
+}
+
+// "1 producto valorado" / "N productos valorados", o null si no es entero positivo.
+function formatearTextoProductosValorados(cantidad) {
+  if (!Number.isInteger(cantidad) || cantidad < 1) {
+    return null;
+  }
+
+  return cantidad === 1 ? "1 producto valorado" : `${cantidad} productos valorados`;
+}
+
+// Contexto de vendedores (spec 004, T4): se lee una vez por render y se pasa
+// a cada tarjeta. Solo lectura. Con usuarios ilegibles no hay valoraciones
+// válidas (D-9, R-2).
+function obtenerContextoVendedores() {
+  const lectura = leerUsuariosLegibles();
+
+  return {
+    productos: obtenerProductos(),
+    lectura: lectura,
+    valoraciones: lectura.legibles ? obtenerValoracionesValidas() : []
+  };
+}
+
+// Información visible y accesible del vendedor de un producto (spec 004, T4).
+// Devuelve { nombreVisible, evaluacionVisible, textoAccesible } o null si no hay
+// nada que mostrar o si los usuarios no son legibles (D-9).
+function construirInfoVendedor(producto, contexto) {
+  if (
+    !producto ||
+    typeof producto !== "object" ||
+    !isNonEmptyString(producto.id) ||
+    !isNonEmptyString(producto.vendedorId) ||
+    !contexto ||
+    !contexto.lectura
+  ) {
+    return null;
+  }
+
+  if (contexto.lectura.legibles !== true) {
+    return null;
+  }
+
+  const nombre = resolverNombreVendedor(producto, contexto.lectura);
+  const evaluacion = calcularEvaluacionVendedor(
+    contexto.productos,
+    contexto.valoraciones,
+    producto.vendedorId
+  );
+  const notaTexto = formatearEvaluacionVendedor(evaluacion);
+
+  if (nombre === null && notaTexto === null) {
+    return null;
+  }
+
+  const cantidadTexto = notaTexto === null
+    ? null
+    : formatearTextoProductosValorados(evaluacion.productosValorados);
+  const evaluacionTexto = notaTexto === null
+    ? null
+    : `${notaTexto} (${cantidadTexto})`;
+
+  let textoAccesible;
+
+  if (nombre !== null && evaluacionTexto !== null) {
+    textoAccesible = `Vendedor: ${nombre}, evaluación ${evaluacionTexto}`;
+  } else if (nombre !== null) {
+    textoAccesible = `Vendedor: ${nombre}`;
+  } else {
+    textoAccesible = `Evaluación del vendedor: ${evaluacionTexto}`;
+  }
+
+  return {
+    nombreVisible: nombre !== null ? `Vendedor: ${nombre}` : null,
+    evaluacionVisible: evaluacionTexto !== null ? `Evaluación del vendedor: ${evaluacionTexto}` : null,
+    textoAccesible: textoAccesible
+  };
 }
 
 function formatearResumenValoraciones(resumen) {
@@ -1104,12 +1344,22 @@ function getActiveCommentSession(session) {
   return activeSession;
 }
 
+// Un producto oculto por vendedor inexistente no tiene comentarios visibles ni
+// admite escrituras (spec 004, C-3 y D-11). Con usuarios ilegibles nunca se oculta (D-9).
+function productoOcultoPorVendedor(producto) {
+  return !esProductoVisible(producto, leerUsuariosLegibles());
+}
+
 function getProductComments(productId) {
   const products = obtenerProductos();
   const product = products.find((item) => item && item.id === productId);
 
   if (!product) {
     return { ok: false, reason: "product_not_found" };
+  }
+
+  if (productoOcultoPorVendedor(product)) {
+    return { ok: false, reason: "seller_not_found" };
   }
 
   if (product.comments !== undefined && !Array.isArray(product.comments)) {
@@ -1138,6 +1388,10 @@ function addProductComment(productId, text, parentId, session) {
   }
 
   const product = products[index];
+
+  if (productoOcultoPorVendedor(product)) {
+    return { ok: false, reason: "seller_not_found" };
+  }
 
   if (product.comments !== undefined && !Array.isArray(product.comments)) {
     return { ok: false, reason: "invalid_comments" };
@@ -1193,6 +1447,10 @@ function editProductComment(productId, commentId, text, session) {
 
   const product = products[index];
 
+  if (productoOcultoPorVendedor(product)) {
+    return { ok: false, reason: "seller_not_found" };
+  }
+
   if (product.comments !== undefined && !Array.isArray(product.comments)) {
     return { ok: false, reason: "invalid_comments" };
   }
@@ -1233,6 +1491,10 @@ function deleteProductComment(productId, commentId, session) {
   }
 
   const product = products[index];
+
+  if (productoOcultoPorVendedor(product)) {
+    return { ok: false, reason: "seller_not_found" };
+  }
 
   if (product.comments !== undefined && !Array.isArray(product.comments)) {
     return { ok: false, reason: "invalid_comments" };
@@ -2529,7 +2791,40 @@ function agregarTextoValoracionAccesible(contenedor, resumen) {
   return true;
 }
 
-function crearTarjetaProducto(producto, alTerminar) {
+// Bloque de vendedor de la tarjeta o del modal (spec 004, T4 y T5). Las líneas
+// visibles van ocultas al lector; el texto completo va en un span solo-lector (R-7).
+function crearBloqueVendedor(info, etiqueta = "p", clase = "tarjeta-vendedor") {
+  const bloque = document.createElement(etiqueta);
+  bloque.className = clase;
+
+  const elementos = [];
+
+  if (info.nombreVisible) {
+    const linea = document.createElement("span");
+    linea.className = clase + "-linea";
+    linea.setAttribute("aria-hidden", "true");
+    linea.textContent = info.nombreVisible;
+    elementos.push(linea);
+  }
+
+  if (info.evaluacionVisible) {
+    const linea = document.createElement("span");
+    linea.className = clase + "-linea";
+    linea.setAttribute("aria-hidden", "true");
+    linea.textContent = info.evaluacionVisible;
+    elementos.push(linea);
+  }
+
+  const alternativo = document.createElement("span");
+  alternativo.className = "solo-lector";
+  alternativo.textContent = info.textoAccesible;
+  elementos.push(alternativo);
+
+  bloque.append(...elementos);
+  return bloque;
+}
+
+function crearTarjetaProducto(producto, alTerminar, contexto) {
   const tarjeta = document.createElement("article");
   tarjeta.className = "tarjeta-producto";
 
@@ -2576,6 +2871,12 @@ function crearTarjetaProducto(producto, alTerminar) {
 
   titulo.appendChild(botonTitulo);
   cuerpo.appendChild(titulo);
+
+  const info = construirInfoVendedor(producto, contexto || obtenerContextoVendedores());
+
+  if (info) {
+    cuerpo.appendChild(crearBloqueVendedor(info));
+  }
 
   const resumenValoraciones = calcularResumenValoraciones(
     obtenerValoracionesValidas(),
@@ -2674,8 +2975,11 @@ function enfocarTrasCerrarModal(idProducto, origen) {
 }
 
 function abrirModalProducto(idProducto, alTerminar) {
+  // Se busca solo entre los visibles, pero se guarda la lista completa: el
+  // filtro no debe borrar productos ocultos (spec 004, C-3).
   const productos = obtenerProductos();
-  const producto = productos.find((item) => item.id === idProducto);
+  const producto = filtrarProductosVisibles(productos, leerUsuariosLegibles())
+    .find((item) => item.id === idProducto);
 
   if (!producto) {
     mostrarAviso("Este producto ya no está disponible.");
@@ -2741,6 +3045,8 @@ function abrirModalProducto(idProducto, alTerminar) {
   const titulo = document.createElement("h2");
   titulo.id = "modal-titulo-producto";
   titulo.textContent = producto.nombre;
+
+  const infoVendedor = construirInfoVendedor(producto, obtenerContextoVendedores());
 
   const precio = document.createElement("p");
   precio.className = "modal-precio";
@@ -2886,7 +3192,13 @@ function abrirModalProducto(idProducto, alTerminar) {
     bloqueCompra.append(botonComprar, errorCompra);
   }
 
-  contenido.append(categoria, titulo, precio, detalles, bloqueCompra);
+  contenido.append(categoria, titulo);
+
+  if (infoVendedor) {
+    contenido.appendChild(crearBloqueVendedor(infoVendedor, "div", "modal-vendedor"));
+  }
+
+  contenido.append(precio, detalles, bloqueCompra);
   modal.append(botonCerrar, media, contenido, comentarios);
   fondo.appendChild(modal);
 
