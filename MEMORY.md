@@ -3,6 +3,7 @@
 ## Estado actual
 - Marketplace estático (HTML/CSS/JS clásico, `file://`, sin dependencias ni build). Incluye registro/login, publicación, búsqueda, compra con cantidad, comentarios (spec 001), Pedidos y Ventas (spec 002), valoraciones con estrellas (spec 003) e información del vendedor (spec 004).
 - Spec 004 (nombre y evaluación del vendedor): implementada (T1–T9 completadas).
+- Documentación técnica modular: `README.md` y `docs/01-desarrollo-y-arquitectura.md` a `docs/05-casos-especificos-y-excepciones.md` (compatible con GitHub y exportación Pandoc a PDF/DOCX).
 - `node --test`: 304/304 en verde (99 seller, 74 ratings, 79 orders, 49 comments, 3 seed).
 - Claves en `localStorage`: solo las 6 autorizadas (`marketplace_usuarios`, `marketplace_sesion`, `marketplace_productos`, `marketplace_pedidos`, `marketplace_mensajes`, `marketplace_valoraciones`). La evaluación del vendedor no se persiste.
 
